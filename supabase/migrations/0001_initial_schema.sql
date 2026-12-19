@@ -264,3 +264,207 @@ as $$
 $$;
 
 -- =====================================================================
+-- 5. Write guards (block self-promotion / direct status changes)
+-- =====================================================================
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end $$;
+
+create or replace function public.guard_milestone_writes()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  -- Service role / migrations: no JWT subject, allow.
+  if auth.uid() is null or public.is_foundation_admin() then
+    return new;
+  end if;
+
+  if tg_op = 'INSERT' then
+    if new.status <> 'LOCKED' then
+      raise exception 'new milestones must start as LOCKED' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+
+  if new.status is distinct from old.status or new.tx_hash is distinct from old.tx_hash then
+    raise exception 'only foundation admins can change milestone status' using errcode = '42501';
+  end if;
+
+  return new;
+end $$;
+
+create or replace function public.guard_evidence_review()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or public.is_foundation_admin() then
+    return new;
+  end if;
+
+  if tg_op = 'INSERT' then
+    new.review_status := 'PENDING';
+    new.reviewed_by := null;
+    new.reviewed_at := null;
+    new.ai_review_status := 'NOT_REQUESTED';
+    new.ai_review_summary := null;
+    return new;
+  end if;
+
+  if new.review_status is distinct from old.review_status
+     or new.review_notes is distinct from old.review_notes
+     or new.reviewed_by is distinct from old.reviewed_by
+     or new.reviewed_at is distinct from old.reviewed_at then
+    raise exception 'only foundation admins can review evidences' using errcode = '42501';
+  end if;
+
+  return new;
+end $$;
+
+-- =====================================================================
+-- 6. Privileged RPCs (the only path to seal / milestone / certificate)
+-- =====================================================================
+create or replace function public.issue_renova_seal(p_organization_id uuid, p_tx_hash text)
+returns public.organizations
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row public.organizations;
+begin
+  if not public.is_foundation_admin() then
+    raise exception 'only foundation admins can issue the Renova seal' using errcode = '42501';
+  end if;
+
+  update public.organizations
+     set seal_status = 'issued',
+         seal_tx_hash = p_tx_hash,
+         seal_issued_at = now(),
+         updated_at = now()
+   where id = p_organization_id
+  returning * into v_row;
+
+  if v_row.id is null then
+    raise exception 'organization not found' using errcode = 'P0002';
+  end if;
+
+  return v_row;
+end $$;
+
+create or replace function public.set_milestone_status(
+  p_milestone_id uuid,
+  p_status public.milestone_status,
+  p_tx_hash text default null
+)
+returns public.milestones
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row public.milestones;
+begin
+  if not public.is_foundation_admin() then
+    raise exception 'only foundation admins can change milestone status' using errcode = '42501';
+  end if;
+
+  update public.milestones
+     set status = p_status,
+         tx_hash = coalesce(p_tx_hash, tx_hash),
+         released_at = case when p_status = 'RELEASED' then now() else released_at end,
+         updated_at = now()
+   where id = p_milestone_id
+  returning * into v_row;
+
+  if v_row.id is null then
+    raise exception 'milestone not found' using errcode = 'P0002';
+  end if;
+
+  return v_row;
+end $$;
+
+create or replace function public.certify_donation(p_donation_id uuid)
+returns public.donations
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row public.donations;
+begin
+  if not public.is_foundation_admin() then
+    raise exception 'only foundation admins can certify donations' using errcode = '42501';
+  end if;
+
+  update public.donations
+     set status = 'CONFIRMED', certified = true, certified_at = now()
+   where id = p_donation_id
+  returning * into v_row;
+
+  if v_row.id is null then
+    raise exception 'donation not found' using errcode = 'P0002';
+  end if;
+
+  return v_row;
+end $$;
+
+-- Create a profile row for every new auth user.
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.profiles (id, full_name, role)
+  values (new.id, nullif(new.raw_user_meta_data ->> 'full_name', ''), 'donor')
+  on conflict (id) do nothing;
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+drop trigger if exists organizations_set_updated_at on public.organizations;
+create trigger organizations_set_updated_at before update on public.organizations
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists profiles_set_updated_at on public.profiles;
+create trigger profiles_set_updated_at before update on public.profiles
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists campaigns_set_updated_at on public.campaigns;
+create trigger campaigns_set_updated_at before update on public.campaigns
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists milestones_set_updated_at on public.milestones;
+create trigger milestones_set_updated_at before update on public.milestones
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists milestones_guard_writes on public.milestones;
+create trigger milestones_guard_writes before insert or update on public.milestones
+  for each row execute function public.guard_milestone_writes();
+
+drop trigger if exists milestone_evidences_set_updated_at on public.milestone_evidences;
+create trigger milestone_evidences_set_updated_at before update on public.milestone_evidences
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists milestone_evidences_guard_review on public.milestone_evidences;
+create trigger milestone_evidences_guard_review before insert or update on public.milestone_evidences
+  for each row execute function public.guard_evidence_review();
+
+-- =====================================================================
