@@ -18,6 +18,7 @@ export interface TrainingSealViewProps {
   modules: TrainingModule[];
   seal: SealStatus;
   onOpenCampaign: () => void;
+  onUploadEvidence?: () => void;
 }
 
 const MODULE_ICONS: Record<TrainingModuleId, LucideIcon> = {
@@ -31,8 +32,10 @@ export function TrainingSealView({
   modules,
   seal,
   onOpenCampaign,
+  onUploadEvidence,
 }: TrainingSealViewProps) {
   const isIssued = seal.state === 'ISSUED';
+  const sealExplorerUrl = seal.txHash ? getStellarTestnetTxUrl(seal.txHash) : null;
 
   return (
     <div className="mx-auto w-full max-w-[1040px] px-6 py-10 md:py-14">
@@ -101,9 +104,9 @@ export function TrainingSealView({
               </div>
             </div>
 
-            {seal.txHash ? (
+            {sealExplorerUrl ? (
               <a
-                href={getStellarTestnetTxUrl(seal.txHash)}
+                href={sealExplorerUrl}
                 target="_blank"
                 rel="noreferrer noopener"
                 className="neu-button neu-button--secondary neu-button--sm"
@@ -120,13 +123,24 @@ export function TrainingSealView({
               <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
               Sin datos personales en blockchain
             </p>
-            <button
-              type="button"
-              onClick={onOpenCampaign}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 bg-transparent px-1 py-0.5 text-sm font-semibold text-neu-primary-strong transition-colors hover:underline"
-            >
-              Ver campaña activa →
-            </button>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              <button
+                type="button"
+                onClick={onOpenCampaign}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 bg-transparent px-1 py-0.5 text-sm font-semibold text-neu-primary-strong transition-colors hover:underline"
+              >
+                Ver campaña activa →
+              </button>
+              {onUploadEvidence ? (
+                <button
+                  type="button"
+                  onClick={onUploadEvidence}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 bg-transparent px-1 py-0.5 text-sm font-semibold text-neu-primary-strong transition-colors hover:underline"
+                >
+                  Subir evidencia de hito →
+                </button>
+              ) : null}
+            </div>
           </div>
         </NeuCard>
       </div>

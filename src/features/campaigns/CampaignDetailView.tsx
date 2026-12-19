@@ -16,6 +16,7 @@ export interface CampaignDetailViewProps {
   onDonate: () => void;
   onOpenTransparency: () => void;
   onBack: () => void;
+  onUploadEvidence?: () => void;
 }
 
 const MILESTONE_ICONS: Record<MilestoneStatus, LucideIcon> = {
@@ -39,6 +40,7 @@ export function CampaignDetailView({
   onDonate,
   onOpenTransparency,
   onBack,
+  onUploadEvidence,
 }: CampaignDetailViewProps) {
   return (
     <div className="mx-auto w-full max-w-[1040px] px-6 py-8 md:py-12">
@@ -134,6 +136,16 @@ export function CampaignDetailView({
             <Eye className="h-4 w-4" aria-hidden="true" />
             Ver tablero público
           </button>
+
+          {onUploadEvidence ? (
+            <button
+              type="button"
+              onClick={onUploadEvidence}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 bg-transparent px-2 py-1 text-sm font-semibold text-neu-primary-strong transition-colors hover:underline"
+            >
+              Subir evidencia de hito →
+            </button>
+          ) : null}
         </div>
       </div>
     </div>

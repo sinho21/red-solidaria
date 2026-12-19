@@ -6,4 +6,5 @@ export * from './campaigns/HomeView';
 export * from './campaigns/CampaignDetailView';
 export * from './training/TrainingSealView';
 export * from './escrow/DonationFlow';
+export * from './evidence/EvidenceView';
 export * from './transparency/TransparencyView';

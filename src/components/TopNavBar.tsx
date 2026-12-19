@@ -1,6 +1,7 @@
 import { CircleCheck, HandHeart, Moon, Sun, Wallet } from 'lucide-react';
 import { ROLES, ROLE_LABELS, type Role } from '../domain';
 import { NeuButton } from './NeuButton';
+import { SimulationBadge } from './SimulationBadge';
 import { cn } from './cn';
 
 export interface TopNavBarProps {
@@ -15,6 +16,8 @@ export interface TopNavBarProps {
   onDisconnectWallet?: () => void;
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
+  isDemoMode?: boolean;
+  isSimulated?: boolean;
   className?: string;
 }
 
@@ -30,6 +33,8 @@ export function TopNavBar({
   onDisconnectWallet,
   theme = 'light',
   onToggleTheme,
+  isDemoMode = false,
+  isSimulated = false,
   className,
 }: TopNavBarProps) {
   const isDark = theme === 'dark';
@@ -70,7 +75,7 @@ export function TopNavBar({
           </a>
         )}
 
-        <div className="order-3 flex w-full justify-center md:order-none md:w-auto md:justify-self-center">
+        <div className="order-3 flex w-full flex-wrap items-center justify-center gap-3 md:order-none md:w-auto md:justify-self-center">
           <div className="neu-segmented" role="group" aria-label="Seleccionar rol">
             {ROLES.map((option) => (
               <button
@@ -84,6 +89,12 @@ export function TopNavBar({
               </button>
             ))}
           </div>
+
+          <SimulationBadge
+            isDemoMode={isDemoMode}
+            isSimulated={isSimulated}
+            className="hidden lg:inline-flex"
+          />
         </div>
 
         <div className="flex items-center gap-2 justify-self-end">
