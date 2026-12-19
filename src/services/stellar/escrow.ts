@@ -342,6 +342,15 @@ export class StellarEscrowService implements EscrowService {
       );
     }
 
+    /*
+     * The documented release-milestone-funds payload only accepts contractId,
+     * releaseSigner and milestoneIndex. Anchor evidenceHash beforehand with
+     * POST /escrow/multi-release/change-milestone-status using
+     * {contractId, milestoneIndex, newEvidence: evidenceHash, newStatus,
+     * serviceProvider}, then sign/send that transaction as the service provider.
+     * This release call does not perform that role-specific update; only the
+     * SHA-256 hash may be anchored, never a private file or storage path.
+     */
     const response = await this.request(
       config.apiKey,
       'POST',
