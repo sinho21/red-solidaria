@@ -1,0 +1,1 @@
+-- Esquema inicial de Supabase.
