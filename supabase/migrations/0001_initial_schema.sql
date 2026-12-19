@@ -167,3 +167,100 @@ create table if not exists public.milestone_evidences (
 );
 
 -- =====================================================================
+-- 3. Indexes
+-- =====================================================================
+create index if not exists profiles_organization_id_idx on public.profiles (organization_id);
+create index if not exists profiles_role_idx on public.profiles (role);
+create index if not exists campaigns_organization_id_idx on public.campaigns (organization_id);
+create index if not exists campaigns_status_idx on public.campaigns (status);
+create index if not exists milestones_campaign_id_idx on public.milestones (campaign_id);
+create index if not exists milestones_status_idx on public.milestones (status);
+create index if not exists donations_campaign_id_idx on public.donations (campaign_id);
+create index if not exists donations_milestone_id_idx on public.donations (milestone_id);
+create index if not exists donations_created_at_idx on public.donations (created_at desc);
+create index if not exists milestone_evidences_milestone_id_idx on public.milestone_evidences (milestone_id);
+create index if not exists organization_training_module_id_idx on public.organization_training (module_id);
+
+-- =====================================================================
+-- 4. Helper functions (used by RLS policies and Storage policies)
+-- =====================================================================
+create or replace function public.try_uuid(p_value text)
+returns uuid
+language plpgsql
+immutable
+set search_path = ''
+as $$
+begin
+  return p_value::uuid;
+exception when others then
+  return null;
+end $$;
+
+create or replace function public.is_foundation_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid() and p.role = 'foundation_admin'
+  );
+$$;
+
+create or replace function public.current_org_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.organization_id from public.profiles p where p.id = auth.uid();
+$$;
+
+create or replace function public.owns_campaign(p_campaign_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.campaigns c
+    join public.profiles p on p.organization_id = c.organization_id
+    where c.id = p_campaign_id and p.id = auth.uid()
+  );
+$$;
+
+create or replace function public.owns_milestone(p_milestone_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.milestones m
+    join public.campaigns c on c.id = m.campaign_id
+    join public.profiles p on p.organization_id = c.organization_id
+    where m.id = p_milestone_id and p.id = auth.uid()
+  );
+$$;
+
+create or replace function public.is_campaign_public(p_campaign_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.campaigns c
+    where c.id = p_campaign_id and c.status = 'active'
+  );
+$$;
+
+-- =====================================================================
