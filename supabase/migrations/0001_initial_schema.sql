@@ -680,3 +680,54 @@ grant execute on function public.set_milestone_status(uuid, public.milestone_sta
 grant execute on function public.certify_donation(uuid) to authenticated, service_role;
 
 -- =====================================================================
+-- 9. Public transparency views (aggregates only, zero personal data)
+-- =====================================================================
+create or replace view public.v_campaign_totals
+with (security_invoker = false) as
+select
+  c.id as campaign_id,
+  c.title,
+  c.organization_id,
+  c.goal_amount_cop,
+  c.goal_amount_usdc,
+  coalesce(d.raised_cop, 0)  as raised_cop,
+  coalesce(d.raised_usdc, 0) as raised_usdc,
+  coalesce(m.released_cop, 0)  as released_cop,
+  coalesce(m.released_usdc, 0) as released_usdc,
+  greatest(coalesce(d.raised_cop, 0) - coalesce(m.released_cop, 0), 0)  as in_custody_cop,
+  greatest(coalesce(d.raised_usdc, 0) - coalesce(m.released_usdc, 0), 0) as in_custody_usdc
+from public.campaigns c
+left join (
+  select campaign_id,
+         sum(amount_cop)  as raised_cop,
+         sum(amount_usdc) as raised_usdc
+  from public.donations
+  where status = 'CONFIRMED'
+  group by campaign_id
+) d on d.campaign_id = c.id
+left join (
+  select campaign_id,
+         sum(amount_cop)  as released_cop,
+         sum(amount_usdc) as released_usdc
+  from public.milestones
+  where status = 'RELEASED'
+  group by campaign_id
+) m on m.campaign_id = c.id
+where c.status = 'active';
+
+create or replace view public.v_transparency_summary
+with (security_invoker = false) as
+select
+  coalesce(sum(raised_cop), 0)   as total_raised_cop,
+  coalesce(sum(raised_usdc), 0)  as total_raised_usdc,
+  coalesce(sum(released_cop), 0)  as total_released_cop,
+  coalesce(sum(released_usdc), 0) as total_released_usdc,
+  coalesce(sum(in_custody_cop), 0)  as total_in_custody_cop,
+  coalesce(sum(in_custody_usdc), 0) as total_in_custody_usdc,
+  count(*) as active_campaigns
+from public.v_campaign_totals;
+
+grant select on public.v_campaign_totals to anon, authenticated;
+grant select on public.v_transparency_summary to anon, authenticated;
+
+-- =====================================================================
