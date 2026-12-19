@@ -636,3 +636,47 @@ create policy milestone_evidences_delete on public.milestone_evidences
   using (public.owns_milestone(milestone_id) or public.is_foundation_admin());
 
 -- =====================================================================
+-- 8. Table / column privileges
+-- =====================================================================
+revoke all on public.profiles             from anon;
+revoke all on public.organization_training from anon;
+revoke all on public.donations            from anon;
+revoke all on public.milestone_evidences  from anon;
+revoke all on public.organizations        from anon;
+revoke all on public.campaigns            from anon;
+revoke all on public.milestones           from anon;
+revoke all on public.training_modules     from anon;
+
+grant select on public.organizations    to anon, authenticated;
+grant select on public.training_modules to anon, authenticated;
+grant select on public.campaigns        to anon, authenticated;
+grant select on public.milestones       to anon, authenticated;
+
+grant select on public.profiles to authenticated;
+grant select, insert, update on public.organization_training to authenticated;
+grant select, insert, update on public.donations to authenticated;
+grant select, insert, update, delete on public.milestone_evidences to authenticated;
+grant select, insert, update, delete on public.campaigns to authenticated;
+grant select, insert, update, delete on public.milestones to authenticated;
+
+-- Seal columns are only writable through issue_renova_seal(); profiles.role
+-- and profiles.organization_id only through the service role.
+revoke insert, update, delete on public.organizations from authenticated;
+grant insert on public.organizations to authenticated;
+grant update (name, description, logo_path) on public.organizations to authenticated;
+
+revoke insert, update, delete on public.profiles from authenticated;
+grant update (full_name) on public.profiles to authenticated;
+
+revoke insert, update, delete on public.training_modules from authenticated;
+grant insert, update, delete on public.training_modules to authenticated;
+
+revoke all on function public.issue_renova_seal(uuid, text) from public;
+revoke all on function public.set_milestone_status(uuid, public.milestone_status, text) from public;
+revoke all on function public.certify_donation(uuid) from public;
+
+grant execute on function public.issue_renova_seal(uuid, text) to authenticated, service_role;
+grant execute on function public.set_milestone_status(uuid, public.milestone_status, text) to authenticated, service_role;
+grant execute on function public.certify_donation(uuid) to authenticated, service_role;
+
+-- =====================================================================
