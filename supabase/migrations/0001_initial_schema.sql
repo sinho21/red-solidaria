@@ -790,3 +790,89 @@ create policy evidences_delete on storage.objects
   );
 
 -- =====================================================================
+-- 11. Seed data (real demo case: "Tambores y sonido")
+-- =====================================================================
+insert into public.organizations (id, name, description, seal_status, seal_tx_hash, seal_issued_at)
+values (
+  'a1000000-0000-4000-8000-000000000001',
+  'Colectivo Sonrisas del Atlántico',
+  'Organización comunitaria de danza y reciclaje en el Atlántico.',
+  'issued',
+  'DEMO-SEAL-TX-0001',
+  now() - interval '30 days'
+)
+on conflict (id) do nothing;
+
+insert into public.training_modules (id, position, title, description)
+values
+  ('b1000000-0000-4000-8000-000000000001', 1, 'Portafolio y Marketing Digital', 'Presencia digital y comunicación del proyecto.'),
+  ('b1000000-0000-4000-8000-000000000002', 2, 'Formulación de Proyectos', 'Objetivos, entregables y presupuesto por hitos.'),
+  ('b1000000-0000-4000-8000-000000000003', 3, 'Contabilidad Básica', 'Registro de ingresos, gastos y soportes.')
+on conflict (id) do nothing;
+
+insert into public.organization_training (organization_id, module_id, status, completed_at)
+values
+  ('a1000000-0000-4000-8000-000000000001', 'b1000000-0000-4000-8000-000000000001', 'completed', now() - interval '20 days'),
+  ('a1000000-0000-4000-8000-000000000001', 'b1000000-0000-4000-8000-000000000002', 'completed', now() - interval '15 days'),
+  ('a1000000-0000-4000-8000-000000000001', 'b1000000-0000-4000-8000-000000000003', 'completed', now() - interval '10 days')
+on conflict (organization_id, module_id) do nothing;
+
+insert into public.campaigns (id, organization_id, title, description, goal_amount_cop, goal_amount_usdc, status)
+values (
+  'c1000000-0000-4000-8000-000000000001',
+  'a1000000-0000-4000-8000-000000000001',
+  'Tambores y sonido — Colectivo infantil de danza y reciclaje',
+  'Instrumentos y vestuario hechos con material reciclado para el colectivo infantil de danza.',
+  1000000.00,
+  250.0000000,
+  'active'
+)
+on conflict (id) do nothing;
+
+insert into public.milestones
+  (id, campaign_id, position, title, description, amount_cop, amount_usdc, status, tx_hash, released_at)
+values
+  (
+    'd1000000-0000-4000-8000-000000000001',
+    'c1000000-0000-4000-8000-000000000001',
+    1,
+    'Compra de tambores y materiales reciclados',
+    'Compra de instrumentos y materiales para el primer ensayo.',
+    500000.00, 125.0000000, 'RELEASED', 'DEMO-TX-M1-0001', now() - interval '7 days'
+  ),
+  (
+    'd1000000-0000-4000-8000-000000000002',
+    'c1000000-0000-4000-8000-000000000001',
+    2,
+    'Ensayos y vestuario',
+    'Vestuario reciclado y ensayos del colectivo.',
+    250000.00, 62.5000000, 'IN_REVIEW', null, null
+  ),
+  (
+    'd1000000-0000-4000-8000-000000000003',
+    'c1000000-0000-4000-8000-000000000001',
+    3,
+    'Presentación final y grabación',
+    'Presentación pública y registro audiovisual.',
+    250000.00, 62.5000000, 'LOCKED', null, null
+  )
+on conflict (id) do nothing;
+
+-- Demo donations so the transparency board starts with real numbers.
+-- `DEMO-` tx hashes are placeholders, never real Stellar transactions.
+insert into public.donations
+  (id, campaign_id, milestone_id, amount_usdc, amount_cop, tx_hash, status, certified, certified_at)
+values
+  (
+    'e1000000-0000-4000-8000-000000000001',
+    'c1000000-0000-4000-8000-000000000001',
+    'd1000000-0000-4000-8000-000000000001',
+    125.0000000, 500000.00, 'DEMO-TX-DON-0001', 'CONFIRMED', true, now() - interval '9 days'
+  ),
+  (
+    'e1000000-0000-4000-8000-000000000002',
+    'c1000000-0000-4000-8000-000000000001',
+    'd1000000-0000-4000-8000-000000000002',
+    30.0000000, 120000.00, 'DEMO-TX-DON-0002', 'CONFIRMED', false, null
+  )
+on conflict (id) do nothing;
