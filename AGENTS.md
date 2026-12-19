@@ -8,3 +8,4 @@
 - **Strict Privacy (NON-NEGOTIABLE)**: ZERO personal data on blockchain (no names, emails, IDs, or photos, especially of children). On-chain data is limited to technical UUIDs, SHA-256 hashes, amounts, and milestone IDs. Invoices, files, and profiles live in private Supabase Storage/Postgres protected by RLS.
 - **Resilience**: Wrap Stellar/Trustless Work, Varial Wallet, and AI calls inside `src/services/` adapters with explicit typed fallbacks when env keys are absent, so local dev and live demos never crash.
 - **Do NOT** dump boilerplate docs, add unrequested dependencies, or refactor files outside the active slice.
+- **2-Dev Ownership Rule**: Before editing any file, check which role the user specifies (`Dev A — UI` or `Dev B — Backend/Stellar`). Never modify files belonging to the other dev's folders defined in `docs/ARCHITECTURE.md` Section 5.

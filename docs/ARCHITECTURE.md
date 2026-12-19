@@ -31,11 +31,27 @@ Separación estricta entre:
 - `VITE_DEMO_MODE=true`
 - `VITE_AI_REVIEW_ENDPOINT=`
 
-## 5. Estrategia de ramas en paralelo (sin conflictos)
-- `main`: rama estable; solo recibe merges que pasen `npx tsc --noEmit && npm run build`.
-- `feat/core-supabase`: migración SQL, RLS, semilla ($1.000.000 COP) y `src/services/supabase/`.
-- `feat/ui-flows`: `src/styles/neumorphism.css`, `src/components/` y `src/features/*` fieles a `docs/ui/`.
-- `feat/stellar-escrow`: `src/services/stellar/` (Varial Wallet, Sello Renova, Trustless Work, SHA-256 local).
-- `feat/ai-fx`: `src/services/ai/` (revisión de evidencia y formulación) y tasa USDC↔COP dinámica.
+## 5. Protocolo de trabajo en equipo (2 devs en paralelo, remoto)
 
-Orden de integración: `feat/core-supabase` -> `main` -> `feat/ui-flows` + `feat/stellar-escrow` -> `feat/ai-fx`.
+Regla de oro: **nadie edita las carpetas del otro** sin avisar antes. Ambos programan contra los mismos contratos TypeScript definidos en `src/domain/` durante el Slice 0.
+
+### Propiedad exclusiva de archivos y ramas
+
+| Rol | Rama(s) | Carpetas que SÍ puede editar | Prohibido editar (solo PR/aviso) |
+|---|---|---|---|
+| **Dev A (Frontend / UI)** | `feat/ui-flows` | `src/styles/`, `src/components/`, `src/features/*`, `docs/ui/` | `supabase/`, `src/services/supabase/`, `src/services/stellar/`, `src/services/ai/` |
+| **Dev B (Backend / Stellar)** | `feat/core-supabase`, `feat/stellar-escrow`, `feat/ai-fx` | `supabase/`, `src/services/supabase/`, `src/services/stellar/`, `src/services/ai/`, `.env.example` | `src/styles/`, `src/components/`, `src/features/*` |
+
+### Zona compartida (se coordina antes de tocar)
+- `src/domain/`: **congelado tras el Slice 0**. Si falta un campo o método, se acuerda por chat, se edita en un micro-commit en `main` y ambos hacen `git pull --rebase origin main`.
+- `src/App.tsx` y `src/services/index.ts`: único punto donde se conectan los adaptadores reales (Supabase/Stellar) o mocks a la UI. Solo se toca en los *checkpoints* de integración.
+- `package.json` / `package-lock.json`: si alguien instala una dependencia nueva, avisa, hace commit/push inmediato a su rama o `main` y el otro actualiza.
+- `.env`: **nunca se commitea**; las claves reales de Supabase y Trustless Work se comparten por canal privado (las mismas para ambos).
+
+### Ciclo de sincronización y merge
+1. **Dev A** crea o sube el Slice 0 a `main` en GitHub → **Dev B** clona/hace `git pull origin main`.
+2. Cada uno crea su rama propia desde `main` y avanza en sus *slices* con **commits pequeños y atómicos** (`feat(ui): ...`, `feat(supabase): ...`, `feat(stellar): ...`).
+3. Mientras **Dev B** termina los servicios reales, **Dev A** usa adaptadores *mock* tipados en `src/features/` o `src/services/index.ts` (nunca metiendo lógica de SDK en componentes).
+4. **En cada checkpoint de integración**:
+   - Primero se hace merge de la rama de **Dev B** a `main` (verificando `npx tsc --noEmit && npm run build`).
+   - Luego **Dev A** ejecuta `git pull --rebase origin main`, cambia el flag/provider hacia los servicios reales, verifica el build y hace merge a `main`.
