@@ -43,9 +43,12 @@ export interface EvidenceUploadResult {
   mimeType: string;
   /** SHA-256 of the private file; the only file reference allowed on-chain. */
   sha256Hash: string;
+  isSimulated: boolean;
 }
 
 export interface RedSolidariaRepository extends DataRepository {
+  readonly isSimulated: boolean;
+  getSeal(organizationId: string): Promise<SealStatus | null>;
   /** Uploads the private original to the `evidences` bucket and returns its hash. */
   uploadEvidenceFile(input: EvidenceUploadInput): Promise<EvidenceUploadResult>;
   /** Foundation admin RPC `certify_donation()`. */
@@ -354,6 +357,7 @@ function mapEvidence(row: EvidenceRow): MilestoneEvidence {
 /* -------------------------------------------------------------------------- */
 
 export class SupabaseDataRepository implements RedSolidariaRepository {
+  readonly isSimulated = false;
   private readonly clientOverride: SupabaseClient | null | undefined;
 
   constructor(client?: SupabaseClient | null) {
@@ -635,7 +639,7 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
       throw new Error(`Evidence upload failed: ${error.message}`);
     }
 
-    return { storagePath, fileName: safeName, mimeType, sha256Hash };
+    return { storagePath, fileName: safeName, mimeType, sha256Hash, isSimulated: false };
   }
 
   async recordDonation(donation: Donation): Promise<Donation> {
@@ -693,6 +697,19 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
       throw new Error('certifyDonation returned no donation.');
     }
     return mapDonation(row);
+  }
+
+  async getSeal(organizationId: string): Promise<SealStatus | null> {
+    const supabase = this.resolveClient();
+    const { data, error } = await supabase
+      .from('organizations')
+      .select('id, name, seal_status, seal_tx_hash, seal_issued_at')
+      .eq('id', organizationId)
+      .maybeSingle();
+    if (error) {
+      throw new Error(`getSeal failed: ${error.message}`);
+    }
+    return data ? mapSealStatus(data as unknown as OrganizationRow) : null;
   }
 
   async issueRenovaSeal(organizationId: string, txHash: string): Promise<SealStatus> {
