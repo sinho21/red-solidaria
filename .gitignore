@@ -1,4 +1,6 @@
+# Local environment files (never commit real keys or secrets)
 .env
-.env.local
+.env.*
+!.env.example
 node_modules/
 dist/
