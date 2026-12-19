@@ -468,3 +468,171 @@ create trigger milestone_evidences_guard_review before insert or update on publi
   for each row execute function public.guard_evidence_review();
 
 -- =====================================================================
+-- 7. Row Level Security
+-- =====================================================================
+alter table public.organizations        enable row level security;
+alter table public.profiles             enable row level security;
+alter table public.training_modules     enable row level security;
+alter table public.organization_training enable row level security;
+alter table public.campaigns            enable row level security;
+alter table public.milestones           enable row level security;
+alter table public.donations            enable row level security;
+alter table public.milestone_evidences  enable row level security;
+
+-- organizations: public catalog (no emails / personal names stored here).
+drop policy if exists organizations_public_read on public.organizations;
+create policy organizations_public_read on public.organizations
+  for select to anon, authenticated using (true);
+
+drop policy if exists organizations_insert_owner on public.organizations;
+create policy organizations_insert_owner on public.organizations
+  for insert to authenticated
+  with check (
+    owner_id = auth.uid()
+    and seal_status = 'none'
+    and seal_tx_hash is null
+    and seal_issued_at is null
+  );
+
+drop policy if exists organizations_update_owner on public.organizations;
+create policy organizations_update_owner on public.organizations
+  for update to authenticated
+  using (owner_id = auth.uid() or public.is_foundation_admin())
+  with check (owner_id = auth.uid() or public.is_foundation_admin());
+
+-- profiles: own row, foundation admins read all.
+drop policy if exists profiles_read_own_or_admin on public.profiles;
+create policy profiles_read_own_or_admin on public.profiles
+  for select to authenticated
+  using (id = auth.uid() or public.is_foundation_admin());
+
+drop policy if exists profiles_update_own on public.profiles;
+create policy profiles_update_own on public.profiles
+  for update to authenticated
+  using (id = auth.uid())
+  with check (id = auth.uid());
+
+-- training catalog: public read, foundation admin manages it.
+drop policy if exists training_modules_public_read on public.training_modules;
+create policy training_modules_public_read on public.training_modules
+  for select to anon, authenticated using (true);
+
+drop policy if exists training_modules_admin_write on public.training_modules;
+create policy training_modules_admin_write on public.training_modules
+  for all to authenticated
+  using (public.is_foundation_admin())
+  with check (public.is_foundation_admin());
+
+-- organization_training: own organization or foundation admin.
+drop policy if exists organization_training_read on public.organization_training;
+create policy organization_training_read on public.organization_training
+  for select to authenticated
+  using (organization_id = public.current_org_id() or public.is_foundation_admin());
+
+drop policy if exists organization_training_insert_own on public.organization_training;
+create policy organization_training_insert_own on public.organization_training
+  for insert to authenticated
+  with check (organization_id = public.current_org_id());
+
+drop policy if exists organization_training_update_own on public.organization_training;
+create policy organization_training_update_own on public.organization_training
+  for update to authenticated
+  using (organization_id = public.current_org_id() or public.is_foundation_admin())
+  with check (organization_id = public.current_org_id() or public.is_foundation_admin());
+
+-- campaigns: public read only when active; owners and admins see everything.
+drop policy if exists campaigns_read on public.campaigns;
+create policy campaigns_read on public.campaigns
+  for select to anon, authenticated
+  using (
+    status = 'active'
+    or public.owns_campaign(id)
+    or public.is_foundation_admin()
+  );
+
+drop policy if exists campaigns_insert_own on public.campaigns;
+create policy campaigns_insert_own on public.campaigns
+  for insert to authenticated
+  with check (organization_id = public.current_org_id());
+
+drop policy if exists campaigns_update_own on public.campaigns;
+create policy campaigns_update_own on public.campaigns
+  for update to authenticated
+  using (public.owns_campaign(id) or public.is_foundation_admin())
+  with check (public.owns_campaign(id) or public.is_foundation_admin());
+
+drop policy if exists campaigns_delete_own on public.campaigns;
+create policy campaigns_delete_own on public.campaigns
+  for delete to authenticated
+  using (public.owns_campaign(id) or public.is_foundation_admin());
+
+-- milestones: public read through a public campaign.
+drop policy if exists milestones_read on public.milestones;
+create policy milestones_read on public.milestones
+  for select to anon, authenticated
+  using (
+    public.is_campaign_public(campaign_id)
+    or public.owns_campaign(campaign_id)
+    or public.is_foundation_admin()
+  );
+
+drop policy if exists milestones_insert_own on public.milestones;
+create policy milestones_insert_own on public.milestones
+  for insert to authenticated
+  with check (public.owns_campaign(campaign_id));
+
+drop policy if exists milestones_update_own on public.milestones;
+create policy milestones_update_own on public.milestones
+  for update to authenticated
+  using (public.owns_campaign(campaign_id) or public.is_foundation_admin())
+  with check (public.owns_campaign(campaign_id) or public.is_foundation_admin());
+
+drop policy if exists milestones_delete_own on public.milestones;
+create policy milestones_delete_own on public.milestones
+  for delete to authenticated
+  using (public.owns_campaign(campaign_id) or public.is_foundation_admin());
+
+-- donations: private. Donor sees own rows, foundation admin sees all.
+drop policy if exists donations_read_own_or_admin on public.donations;
+create policy donations_read_own_or_admin on public.donations
+  for select to authenticated
+  using (donor_user_id = auth.uid() or public.is_foundation_admin());
+
+drop policy if exists donations_insert_own on public.donations;
+create policy donations_insert_own on public.donations
+  for insert to authenticated
+  with check (
+    donor_user_id = auth.uid()
+    and status = 'PENDING'
+    and certified = false
+  );
+
+drop policy if exists donations_update_admin on public.donations;
+create policy donations_update_admin on public.donations
+  for update to authenticated
+  using (public.is_foundation_admin())
+  with check (public.is_foundation_admin());
+
+-- milestone_evidences: private. Owning organization and admins only.
+drop policy if exists milestone_evidences_read on public.milestone_evidences;
+create policy milestone_evidences_read on public.milestone_evidences
+  for select to authenticated
+  using (public.owns_milestone(milestone_id) or public.is_foundation_admin());
+
+drop policy if exists milestone_evidences_insert_own on public.milestone_evidences;
+create policy milestone_evidences_insert_own on public.milestone_evidences
+  for insert to authenticated
+  with check (public.owns_milestone(milestone_id));
+
+drop policy if exists milestone_evidences_update on public.milestone_evidences;
+create policy milestone_evidences_update on public.milestone_evidences
+  for update to authenticated
+  using (public.owns_milestone(milestone_id) or public.is_foundation_admin())
+  with check (public.owns_milestone(milestone_id) or public.is_foundation_admin());
+
+drop policy if exists milestone_evidences_delete on public.milestone_evidences;
+create policy milestone_evidences_delete on public.milestone_evidences
+  for delete to authenticated
+  using (public.owns_milestone(milestone_id) or public.is_foundation_admin());
+
+-- =====================================================================
