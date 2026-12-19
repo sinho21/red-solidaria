@@ -731,3 +731,62 @@ grant select on public.v_campaign_totals to anon, authenticated;
 grant select on public.v_transparency_summary to anon, authenticated;
 
 -- =====================================================================
+-- 10. Private storage bucket for invoices and beneficiary photos
+-- =====================================================================
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'evidences',
+  'evidences',
+  false,
+  10485760,
+  array['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+  set public = false,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+-- Path convention: evidences/{campaign_id}/{milestone_id}/{filename}
+drop policy if exists evidences_read on storage.objects;
+create policy evidences_read on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'evidences'
+    and (
+      public.is_foundation_admin()
+      or public.owns_campaign(public.try_uuid((storage.foldername(name))[1]))
+    )
+  );
+
+drop policy if exists evidences_insert on storage.objects;
+create policy evidences_insert on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'evidences'
+    and auth.uid() is not null
+    and public.owns_campaign(public.try_uuid((storage.foldername(name))[1]))
+  );
+
+drop policy if exists evidences_update on storage.objects;
+create policy evidences_update on storage.objects
+  for update to authenticated
+  using (
+    bucket_id = 'evidences'
+    and (
+      public.is_foundation_admin()
+      or public.owns_campaign(public.try_uuid((storage.foldername(name))[1]))
+    )
+  );
+
+drop policy if exists evidences_delete on storage.objects;
+create policy evidences_delete on storage.objects
+  for delete to authenticated
+  using (
+    bucket_id = 'evidences'
+    and (
+      public.is_foundation_admin()
+      or public.owns_campaign(public.try_uuid((storage.foldername(name))[1]))
+    )
+  );
+
+-- =====================================================================
