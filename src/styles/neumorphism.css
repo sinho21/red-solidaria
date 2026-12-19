@@ -23,6 +23,7 @@
   --color-neu-warning-ink: #78350f;
   --color-neu-success-soft: #d8efea;
   --color-neu-success-ink: #063531;
+  --color-neu-error: #ba1a1a;
 
   /* Text & lines */
   --color-neu-ink: #0f2924;
@@ -75,6 +76,7 @@
   --color-neu-warning-ink: #ffdcc3;
   --color-neu-success-soft: #163b37;
   --color-neu-success-ink: #b2eee7;
+  --color-neu-error: #ffb4ab;
   --color-neu-ink: #e4eeec;
   --color-neu-muted: #9cb0ac;
   --color-neu-outline: #24322f;
@@ -436,5 +438,87 @@
     background-color: var(--color-neu-surface);
     color: var(--color-neu-ink);
     box-shadow: var(--shadow-neu-raised-sm);
+  }
+
+  /* Table ----------------------------------------------------------------- */
+  .neu-table {
+    border-collapse: collapse;
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .neu-table thead th {
+    padding: 16px 24px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    letter-spacing: 0.2px;
+    color: var(--color-neu-muted);
+    white-space: nowrap;
+  }
+
+  .neu-table tbody tr {
+    border-top: 1px solid var(--color-neu-outline);
+  }
+
+  .neu-table tbody th,
+  .neu-table tbody td {
+    padding: 18px 24px;
+    vertical-align: middle;
+  }
+
+  .neu-table tbody th {
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--color-neu-ink);
+    white-space: nowrap;
+  }
+
+  /* Amount input ---------------------------------------------------------- */
+  .neu-amount-input {
+    appearance: textfield;
+    -moz-appearance: textfield;
+    min-width: 0;
+    border: 0;
+    border-radius: 12px;
+    background-color: transparent;
+    color: var(--color-neu-ink);
+  }
+
+  .neu-amount-input::-webkit-outer-spin-button,
+  .neu-amount-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  .neu-amount-input::placeholder {
+    color: var(--color-neu-muted);
+    opacity: 0.6;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Print (donation certificate)
+   -------------------------------------------------------------------------- */
+
+@media print {
+  body {
+    background: #ffffff;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-certificate {
+    border: 1px solid var(--color-neu-outline) !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+
+  @page {
+    margin: 16mm;
   }
 }

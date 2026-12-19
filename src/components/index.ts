@@ -3,4 +3,5 @@ export * from './NeuCard';
 export * from './NeuButton';
 export * from './NeuBadge';
 export * from './NeuProgress';
+export * from './NeuStatCard';
 export * from './TopNavBar';

@@ -6,6 +6,8 @@ import { cn } from './cn';
 export interface TopNavBarProps {
   role: Role;
   onRoleChange: (role: Role) => void;
+  /** Optional in-app brand navigation; falls back to a normal link when omitted. */
+  onBrandClick?: () => void;
   walletConnected?: boolean;
   walletAddress?: string | null;
   connecting?: boolean;
@@ -20,6 +22,7 @@ export interface TopNavBarProps {
 export function TopNavBar({
   role,
   onRoleChange,
+  onBrandClick,
   walletConnected = false,
   walletAddress,
   connecting = false,
@@ -42,16 +45,30 @@ export function TopNavBar({
   return (
     <header className={cn('neu-nav', className)}>
       <div className="mx-auto flex w-full max-w-[1040px] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-4 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center">
-        <a
-          href="/"
-          aria-label="Red Solidaria — Inicio"
-          className="inline-flex items-center gap-3 justify-self-start rounded-full"
-        >
-          <span className="neu-nav__logo-mark">
-            <HandHeart className="h-5 w-5" strokeWidth={2.1} aria-hidden="true" />
-          </span>
-          <span className="neu-nav__brand hidden sm:inline">Red Solidaria</span>
-        </a>
+        {onBrandClick ? (
+          <button
+            type="button"
+            onClick={onBrandClick}
+            aria-label="Red Solidaria — Inicio"
+            className="inline-flex cursor-pointer items-center gap-3 justify-self-start rounded-full border-0 bg-transparent p-0 text-left"
+          >
+            <span className="neu-nav__logo-mark">
+              <HandHeart className="h-5 w-5" strokeWidth={2.1} aria-hidden="true" />
+            </span>
+            <span className="neu-nav__brand hidden sm:inline">Red Solidaria</span>
+          </button>
+        ) : (
+          <a
+            href="/"
+            aria-label="Red Solidaria — Inicio"
+            className="inline-flex items-center gap-3 justify-self-start rounded-full"
+          >
+            <span className="neu-nav__logo-mark">
+              <HandHeart className="h-5 w-5" strokeWidth={2.1} aria-hidden="true" />
+            </span>
+            <span className="neu-nav__brand hidden sm:inline">Red Solidaria</span>
+          </a>
+        )}
 
         <div className="order-3 flex w-full justify-center md:order-none md:w-auto md:justify-self-center">
           <div className="neu-segmented" role="group" aria-label="Seleccionar rol">
