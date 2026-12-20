@@ -21,7 +21,7 @@ const variantClasses: Record<NeuCardVariant, string> = {
   inset: 'neu-card--inset',
 };
 
-/** Soft, elevated surface used for cards and main content containers. */
+/** Flat, bordered surface used for cards and main content containers. */
 export function NeuCard({
   variant = 'elevated',
   padding = 'none',

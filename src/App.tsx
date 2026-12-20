@@ -1,29 +1,38 @@
 import { useEffect, useState } from 'react';
-import { TopNavBar } from './components';
 import {
-  SEED_EVIDENCE,
-  SEED_TRAINING_MODULES,
-  type MilestoneEvidence,
-  type MilestoneStatus,
-  type Role,
-} from './domain';
+  AdminShell,
+  OrgShell,
+  PublicShell,
+  type AdminSection,
+  type OrgSection,
+  type PublicSection,
+} from './components';
+import type { Role } from './domain';
+import { AdminCampaignView } from './features/admin/AdminCampaignView';
+import { AdminDashboardView } from './features/admin/AdminDashboardView';
+import { AdminDonorsKycView } from './features/admin/AdminDonorsKycView';
+import { AdminEscrowsAuditView } from './features/admin/AdminEscrowsAuditView';
+import { AdminOrganizationsView } from './features/admin/AdminOrganizationsView';
+import { CampaignDetailView } from './features/campaigns/CampaignDetailView';
+import { CampaignFormView } from './features/campaigns/CampaignFormView';
+import { HomeView } from './features/campaigns/HomeView';
+import { OrgCampaignView } from './features/campaigns/OrgCampaignView';
+import { DonationFlow } from './features/escrow/DonationFlow';
+import { AdminEvidenceReviewView } from './features/evidence/AdminEvidenceReviewView';
+import { OrgEvidenceView } from './features/evidence/OrgEvidenceView';
 import {
-  CampaignDetailView,
-  DonationFlow,
-  EvidenceView,
-  HomeView,
-  ROLE_LANDING_VIEW,
-  TrainingSealView,
-  TransparencyView,
-  useDemoState,
-  type AppView,
-  type EvidenceUploadPayload,
-} from './features';
+  DEMO_ROLE_TO_DOMAIN_ROLE,
+  useAppData,
+  type DemoSession,
+} from './features/shared/useAppData';
+import { OrgFinanceView } from './features/transparency/OrgFinanceView';
+import { TransparencyView } from './features/transparency/TransparencyView';
+import { TrainingSealView } from './features/training/TrainingSealView';
 
 type Theme = 'light' | 'dark';
+type PublicView = 'home' | 'campaign' | 'donation' | 'transparency';
 
 const THEME_STORAGE_KEY = 'red-solidaria-theme';
-/** Slice 2A still runs on local demo data; next slice reads this from services config. */
 const IS_DEMO_MODE = true;
 
 function getInitialTheme(): Theme {
@@ -34,180 +43,332 @@ function getInitialTheme(): Theme {
   if (stored === 'light' || stored === 'dark') {
     return stored;
   }
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light';
 }
 
 export default function App() {
+  const app = useAppData();
   const [role, setRole] = useState<Role>('donante');
-  const [view, setView] = useState<AppView>(ROLE_LANDING_VIEW.donante);
-  const [walletConnected, setWalletConnected] = useState(false);
-  const [connecting, setConnecting] = useState(false);
+  const [publicView, setPublicView] = useState<PublicView>('home');
+  const [donationInitialUsdc, setDonationInitialUsdc] = useState(25);
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
-
-  const { campaign, summary, recordDonation } = useDemoState();
-  const evidenceMilestone =
-    campaign.milestones.find((milestone) => milestone.id === SEED_EVIDENCE.milestoneId) ??
-    campaign.milestones[0];
-  const [evidence, setEvidence] = useState<MilestoneEvidence>(() => ({
-    ...SEED_EVIDENCE,
-    aiReview: SEED_EVIDENCE.aiReview ? { ...SEED_EVIDENCE.aiReview } : undefined,
-  }));
-  const [evidenceStatus, setEvidenceStatus] = useState<MilestoneStatus>(
-    () => evidenceMilestone?.status ?? 'IN_REVIEW',
-  );
+  const [orgSection, setOrgSection] = useState<OrgSection>('resumen');
+  const [orgShowCampaignForm, setOrgShowCampaignForm] = useState(false);
+  const [orgCampaignFormMode, setOrgCampaignFormMode] = useState<'create' | 'edit'>('edit');
+  const [orgEvidenceMilestoneId, setOrgEvidenceMilestoneId] = useState<string | undefined>();
+  const [orgPreviewPublic, setOrgPreviewPublic] = useState(false);
+  const [adminSection, setAdminSection] = useState<AdminSection>('pendientes');
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
   }, [theme]);
 
-  const navigate = (nextView: AppView) => {
-    setView(nextView);
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  };
-
-  const handleRoleChange = (nextRole: Role) => {
-    setRole(nextRole);
-    navigate(ROLE_LANDING_VIEW[nextRole]);
-  };
-
-  const handleConnectWallet = () => {
-    setConnecting(true);
-    window.setTimeout(() => {
-      setConnecting(false);
-      setWalletConnected(true);
-    }, 700);
-  };
-
-  const handleUploadEvidence = (payload: EvidenceUploadPayload) => {
-    const now = new Date().toISOString();
-    const milestoneId = evidenceMilestone?.id ?? SEED_EVIDENCE.milestoneId;
-    const nextEvidence: MilestoneEvidence = {
-      id:
-        typeof globalThis.crypto?.randomUUID === 'function'
-          ? globalThis.crypto.randomUUID()
-          : `ev-${Date.now()}`,
-      milestoneId,
-      storagePath: `evidence/${campaign.id}/${milestoneId}/${payload.fileName}`,
-      fileName: payload.fileName,
-      mimeType: payload.mimeType,
-      sha256Hash: payload.sha256Hash,
-      aiReview: {
-        verdict: 'MATCH',
-        summary: 'Archivo legible y monto coherente con el hito.',
-        checkedAt: now,
-      },
-      uploadedAt: now,
-    };
-
-    setEvidence(nextEvidence);
-    setEvidenceStatus('IN_REVIEW');
-  };
-
-  const handleApproveMilestone = () => {
-    setEvidence((current) => ({
-      ...current,
-      reviewedAt: new Date().toISOString(),
-    }));
-    setEvidenceStatus('RELEASED');
-  };
-
-  const handleRequestAdjustment = () => {
-    setEvidence((current) => ({
-      ...current,
-      reviewedAt: new Date().toISOString(),
-    }));
-    setEvidenceStatus('IN_REVIEW');
-  };
-
-  const renderView = () => {
-    switch (view) {
-      case 'home':
-        return (
-          <HomeView
-            campaign={campaign}
-            summary={summary}
-            onOpenCampaign={() => navigate('campaign')}
-            onOpenTransparency={() => navigate('transparency')}
-          />
-        );
-      case 'training':
-        return (
-          <TrainingSealView
-            organizationName={campaign.organizationName}
-            modules={SEED_TRAINING_MODULES}
-            seal={campaign.seal}
-            onOpenCampaign={() => navigate('campaign')}
-            onUploadEvidence={() => navigate('evidence')}
-          />
-        );
-      case 'campaign':
-        return (
-          <CampaignDetailView
-            campaign={campaign}
-            onDonate={() => navigate('donation')}
-            onOpenTransparency={() => navigate('transparency')}
-            onBack={() => navigate(ROLE_LANDING_VIEW[role])}
-            onUploadEvidence={
-              role === 'organizacion' ? () => navigate('evidence') : undefined
-            }
-          />
-        );
-      case 'donation':
-        return (
-          <DonationFlow
-            campaign={campaign}
-            onDonate={recordDonation}
-            onClose={() => navigate('campaign')}
-            onGoHome={() => navigate('home')}
-          />
-        );
-      case 'evidence':
-        return (
-          <EvidenceView
-            role={role}
-            campaignTitle={campaign.title}
-            milestoneTitle={evidenceMilestone?.title ?? 'Hito 2'}
-            milestoneAmountCop={evidenceMilestone?.amountCop ?? 250_000}
-            milestoneStatus={evidenceStatus}
-            evidence={evidence}
-            onUploadEvidence={handleUploadEvidence}
-            onApproveMilestone={handleApproveMilestone}
-            onRequestAdjustment={handleRequestAdjustment}
-            onOpenTransparency={
-              role === 'fundacion_admin' ? () => navigate('transparency') : undefined
-            }
-          />
-        );
-      case 'transparency':
-        return (
-          <TransparencyView
-            campaign={campaign}
-            summary={summary}
-            onOpenCampaign={() => navigate('campaign')}
-          />
-        );
+  const scrollToTop = () => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
   };
 
-  return (
-    <div className="min-h-screen">
-      <TopNavBar
-        className="no-print"
-        role={role}
-        onRoleChange={handleRoleChange}
-        onBrandClick={() => navigate(ROLE_LANDING_VIEW[role])}
-        walletConnected={walletConnected}
-        walletAddress={walletConnected ? 'GD...7F2A · Stellar Testnet' : null}
-        connecting={connecting}
-        onConnectWallet={handleConnectWallet}
-        onDisconnectWallet={() => setWalletConnected(false)}
-        theme={theme}
-        onToggleTheme={() => setTheme((current) => (current === 'light' ? 'dark' : 'light'))}
-        isDemoMode={IS_DEMO_MODE}
-      />
+  const goToPublicView = (nextView: PublicView) => {
+    setPublicView(nextView);
+    scrollToTop();
+  };
 
-      <main>{renderView()}</main>
-    </div>
+  const openDonation = (amountUsdc = 25) => {
+    setDonationInitialUsdc(amountUsdc);
+    goToPublicView('donation');
+  };
+
+  const handlePublicNavigate = (section: PublicSection) => {
+    if (section === 'home') {
+      goToPublicView('home');
+      return;
+    }
+    if (section === 'transparency') {
+      goToPublicView('transparency');
+      return;
+    }
+    goToPublicView('campaign');
+  };
+
+  const handleRoleChange = (nextRole: Role) => {
+    setOrgPreviewPublic(false);
+    setAdminSection('pendientes');
+    if (nextRole === 'donante') {
+      app.auth.logout();
+      setRole('donante');
+      goToPublicView('home');
+      return;
+    }
+    app.auth.login(nextRole === 'organizacion' ? 'organizacion' : 'administracion');
+    setRole(nextRole);
+  };
+
+  const handleLogin = (session: DemoSession) => {
+    app.auth.login(session.role, session.email);
+    setRole(DEMO_ROLE_TO_DOMAIN_ROLE[session.role]);
+    setOrgPreviewPublic(false);
+    setOrgSection('resumen');
+    setOrgShowCampaignForm(false);
+    setAdminSection('pendientes');
+    goToPublicView('home');
+  };
+
+  const handleLogout = () => {
+    app.auth.logout();
+    setRole('donante');
+    setDonationInitialUsdc(25);
+    setOrgPreviewPublic(false);
+    setOrgSection('resumen');
+    setOrgShowCampaignForm(false);
+    setOrgEvidenceMilestoneId(undefined);
+    setAdminSection('pendientes');
+    goToPublicView('home');
+    return;
+  };
+
+  const handleRequestOrganizationAccess = () => {
+    if (typeof document === 'undefined') {
+      return;
+    }
+    const trigger = document.querySelector<HTMLButtonElement>(
+      'button[aria-haspopup="dialog"][aria-controls]',
+    );
+    trigger?.click();
+    trigger?.focus();
+  };
+
+  const campaign = app.campaigns.activeCampaign;
+  const summary = app.transparency.summary;
+
+  const navigateOrg = (section: OrgSection) => {
+    setOrgSection(section);
+    setOrgShowCampaignForm(false);
+    if (section !== 'evidencias') {
+      setOrgEvidenceMilestoneId(undefined);
+    }
+    scrollToTop();
+  };
+
+  const openOrgCampaignForm = (mode: 'create' | 'edit') => {
+    setOrgCampaignFormMode(mode);
+    setOrgShowCampaignForm(true);
+    setOrgSection('campanas');
+    scrollToTop();
+  };
+
+  const openOrgEvidence = (milestoneId?: string) => {
+    setOrgEvidenceMilestoneId(milestoneId);
+    setOrgSection('evidencias');
+    setOrgShowCampaignForm(false);
+    scrollToTop();
+  };
+
+  const renderOrgContent = () => {
+    if (orgSection === 'fortalecimiento' || orgSection === 'sello') {
+      return (
+        <TrainingSealView
+          onOpenCampaign={() => openOrgCampaignForm('create')}
+          onOpenEvidence={() => openOrgEvidence()}
+        />
+      );
+    }
+
+    if (orgSection === 'evidencias') {
+      return (
+        <OrgEvidenceView
+          key={orgEvidenceMilestoneId ?? 'default'}
+          initialMilestoneId={orgEvidenceMilestoneId}
+        />
+      );
+    }
+
+    if (orgSection === 'financiero') {
+      return <OrgFinanceView onOpenEvidence={openOrgEvidence} />;
+    }
+
+    if (orgSection === 'campanas' && orgShowCampaignForm) {
+      return (
+        <CampaignFormView
+          mode={orgCampaignFormMode}
+          onDone={() => {
+            setOrgShowCampaignForm(false);
+            setOrgSection('campanas');
+            scrollToTop();
+          }}
+        />
+      );
+    }
+
+    return (
+      <OrgCampaignView
+        onEditCampaign={() => openOrgCampaignForm('edit')}
+        onOpenEvidence={openOrgEvidence}
+        onOpenFinancials={() => navigateOrg('financiero')}
+      />
+    );
+  };
+
+  if (role === 'organizacion' && !orgPreviewPublic) {
+    return (
+      <OrgShell
+        organizationName={campaign.organizationName}
+        activeSection={orgSection}
+        onNavigate={navigateOrg}
+        onPublicView={() => {
+          setOrgPreviewPublic(true);
+          scrollToTop();
+        }}
+        onLogout={handleLogout}
+        sealIssued={app.seal.state === 'ISSUED'}
+      >
+        {renderOrgContent()}
+      </OrgShell>
+    );
+  }
+
+  const navigateAdmin = (section: AdminSection) => {
+    setAdminSection(section);
+    scrollToTop();
+  };
+
+  const renderAdminContent = () => {
+    switch (adminSection) {
+      case 'pendientes':
+        return (
+          <AdminDashboardView
+            onOpenEvidence={() => navigateAdmin('evidencias')}
+            onOpenOrganizations={() => navigateAdmin('organizaciones')}
+            onOpenDonors={() => navigateAdmin('donantes')}
+          />
+        );
+      case 'organizaciones':
+        return <AdminOrganizationsView />;
+      case 'campanas':
+        return (
+          <AdminCampaignView
+            onOpenEvidence={() => navigateAdmin('evidencias')}
+            onOpenAudit={() => navigateAdmin('escrows')}
+          />
+        );
+      case 'evidencias':
+        return (
+          <AdminEvidenceReviewView
+            onBack={() => navigateAdmin('campanas')}
+            onOpenAudit={() => navigateAdmin('escrows')}
+          />
+        );
+      case 'donantes':
+        return <AdminDonorsKycView key="admin-donantes" initialFilter="ALL" />;
+      case 'certificados':
+        return <AdminDonorsKycView key="admin-certificados" initialFilter="CERTIFIED" />;
+      case 'escrows':
+        return <AdminEscrowsAuditView />;
+    }
+  };
+
+  if (role === 'fundacion_admin') {
+    return (
+      <AdminShell
+        foundationName="Fundación Reciclando Sonrisas"
+        activeSection={adminSection}
+        onNavigate={navigateAdmin}
+        onLogout={handleLogout}
+      >
+        {renderAdminContent()}
+      </AdminShell>
+    );
+  }
+
+  const renderPublicContent = () => {
+    if (publicView === 'campaign') {
+      return (
+        <CampaignDetailView
+          campaign={campaign}
+          onDonate={(amountUsdc) => openDonation(amountUsdc ?? 25)}
+          onOpenTransparency={() => goToPublicView('transparency')}
+          onBack={() => goToPublicView('home')}
+          getExplorerUrl={app.seal.getExplorerUrl}
+        />
+      );
+    }
+
+    if (publicView === 'donation') {
+      return (
+        <DonationFlow
+          campaign={campaign}
+          rate={app.usdcToCopRate}
+          initialAmountUsdc={donationInitialUsdc}
+          isSimulated={app.isSimulated}
+          wallet={app.wallet}
+          escrow={app.escrow}
+          getExplorerUrl={app.seal.getExplorerUrl}
+          onBack={() => goToPublicView('campaign')}
+          onOpenTransparency={() => goToPublicView('transparency')}
+        />
+      );
+    }
+
+    if (publicView === 'transparency') {
+      return (
+        <TransparencyView
+          campaign={campaign}
+          summary={summary}
+          donations={app.donationsAdmin.items}
+          onOpenCampaign={() => goToPublicView('campaign')}
+          getExplorerUrl={app.seal.getExplorerUrl}
+        />
+      );
+    }
+
+    return (
+      <HomeView
+        campaign={campaign}
+        summary={summary}
+        onOpenCampaign={() => goToPublicView('campaign')}
+        onDonate={() => openDonation(25)}
+        onOpenTransparency={() => goToPublicView('transparency')}
+        onRequestOrganizationAccess={handleRequestOrganizationAccess}
+      />
+    );
+  };
+
+  const activeSection: PublicSection =
+    publicView === 'home'
+      ? 'home'
+      : publicView === 'transparency'
+        ? 'transparency'
+        : 'campaigns';
+
+  return (
+    <PublicShell
+      activeSection={activeSection}
+      onNavigate={handlePublicNavigate}
+      onBrandClick={() => goToPublicView('home')}
+      role={orgPreviewPublic ? 'donante' : role}
+      onRoleChange={handleRoleChange}
+      walletConnected={app.wallet.connected}
+      walletAddress={app.wallet.address}
+      connecting={app.wallet.connecting}
+      onConnectWallet={() => {
+        void app.wallet.connect();
+      }}
+      onDisconnectWallet={() => {
+        void app.wallet.disconnect();
+      }}
+      theme={theme}
+      onToggleTheme={() => setTheme((current) => (current === 'light' ? 'dark' : 'light'))}
+      isDemoMode={IS_DEMO_MODE}
+      isSimulated={app.isSimulated}
+      onLogin={handleLogin}
+      onLogout={handleLogout}
+      onPublicView={handleLogout}
+    >
+      {renderPublicContent()}
+    </PublicShell>
   );
 }
