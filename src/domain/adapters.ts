@@ -8,12 +8,19 @@
  */
 
 import type {
+  AdminDonation,
+  AdminOrganization,
   Campaign,
   Donation,
+  DonationCertificate,
+  EscrowAuditRecord,
   Milestone,
   MilestoneEvidence,
   MilestoneStatus,
+  ReviewEvidenceInput,
+  SaveCampaignInput,
   SealStatus,
+  SubmitEvidenceInput,
   TrainingModule,
   TrainingModuleId,
   TransparencySummary,
@@ -110,9 +117,14 @@ export interface SealService {
 export interface DataRepository {
   listCampaigns(): Promise<Campaign[]>;
   getCampaign(campaignId: string): Promise<Campaign | null>;
+  saveCampaign(input: SaveCampaignInput): Promise<Campaign>;
   listMilestones(campaignId: string): Promise<Milestone[]>;
   getMilestone(milestoneId: string): Promise<Milestone | null>;
-  updateMilestoneStatus(milestoneId: string, status: MilestoneStatus): Promise<Milestone>;
+  updateMilestoneStatus(
+    milestoneId: string,
+    status: MilestoneStatus,
+    txHash?: string,
+  ): Promise<Milestone>;
 
   listTrainingModules(organizationId: string): Promise<TrainingModule[]>;
   completeTrainingModule(
@@ -122,9 +134,24 @@ export interface DataRepository {
 
   saveEvidence(evidence: MilestoneEvidence): Promise<MilestoneEvidence>;
   getEvidence(milestoneId: string): Promise<MilestoneEvidence | null>;
+  listEvidences(campaignId?: string): Promise<MilestoneEvidence[]>;
+  submitEvidence(input: SubmitEvidenceInput): Promise<MilestoneEvidence>;
+  reviewEvidence(input: ReviewEvidenceInput): Promise<MilestoneEvidence>;
+  saveEvidenceAiReview(
+    evidenceId: string,
+    verdict: 'MATCH' | 'NEEDS_REVIEW',
+    summary: string,
+  ): Promise<MilestoneEvidence>;
 
   recordDonation(donation: Donation): Promise<Donation>;
   listDonations(campaignId: string): Promise<Donation[]>;
+  getDonationsAdmin(campaignId?: string): Promise<AdminDonation[]>;
+  approveKyc(donationId: string): Promise<AdminDonation>;
+  issueCertificate(donationId: string): Promise<DonationCertificate>;
+  verifyCertificate(certificateCode: string): Promise<DonationCertificate | null>;
+
+  listOrganizations(): Promise<AdminOrganization[]>;
+  getEscrowAudit(): Promise<EscrowAuditRecord[]>;
 
   getTransparencySummary(campaignId?: string): Promise<TransparencySummary>;
 }

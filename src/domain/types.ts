@@ -144,3 +144,90 @@ export interface TransparencySummary {
   activeCampaigns: number;
   releasedMilestones: number;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Admin, KYC, certificates and shared integration contracts                  */
+/* -------------------------------------------------------------------------- */
+
+export type DonationStatus = 'PENDING' | 'CONFIRMED' | 'REFUNDED';
+export type KycStatus = 'PENDING' | 'VERIFIED' | 'REJECTED';
+
+export interface AdminDonation extends Donation {
+  donorAlias: string;
+  status: DonationStatus;
+  kycStatus: KycStatus;
+  certificateStatus: 'ISSUED' | 'PENDING';
+  certificateCode?: string;
+}
+
+export interface DonationCertificate {
+  id: string;
+  donationId: string;
+  certificateCode: string;
+  campaignId: string;
+  amountCop: number;
+  amountUsdc: number;
+  donationTxHash: string;
+  technicalHash: string;
+  issuedAt: string;
+}
+
+export interface AdminOrganization {
+  id: string;
+  name: string;
+  location: string;
+  seal: SealStatus;
+  trainingCompleted: number;
+  trainingTotal: number;
+  activeCampaigns: number;
+  status: 'ACTIVE';
+}
+
+export interface SaveCampaignMilestoneInput {
+  id?: string;
+  order: number;
+  title: string;
+  deliverable: string;
+  amountCop: number;
+  amountUsdc: number;
+}
+
+export interface SaveCampaignInput {
+  id?: string;
+  organizationId: string;
+  title: string;
+  summary: string;
+  location?: string;
+  goalCop: number;
+  goalUsdc: number;
+  status?: CampaignStatus;
+  milestones: SaveCampaignMilestoneInput[];
+}
+
+export interface SubmitEvidenceInput {
+  campaignId: string;
+  milestoneId: string;
+  file: File | Blob;
+  fileName?: string;
+}
+
+export interface ReviewEvidenceInput {
+  evidenceId: string;
+  decision: 'APPROVED' | 'REJECTED';
+  notes: string;
+}
+
+export interface EscrowAuditRecord {
+  id: string;
+  escrowId: string;
+  campaignId: string;
+  campaignTitle: string;
+  milestoneId: string;
+  milestoneTitle: string;
+  deliverable: string;
+  amountCop: number;
+  amountUsdc: number;
+  status: MilestoneStatus;
+  txHash?: string;
+  releasedAt?: string;
+}
