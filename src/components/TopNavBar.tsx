@@ -21,7 +21,7 @@ export interface TopNavBarProps {
   className?: string;
 }
 
-/** Minimal top navigation: brand, 3-role selector and wallet action. */
+/** Minimal flat top navigation: brand, role selector and wallet action. */
 export function TopNavBar({
   role,
   onRoleChange,
@@ -55,7 +55,7 @@ export function TopNavBar({
             type="button"
             onClick={onBrandClick}
             aria-label="Red Solidaria — Inicio"
-            className="inline-flex cursor-pointer items-center gap-3 justify-self-start rounded-full border-0 bg-transparent p-0 text-left"
+            className="inline-flex cursor-pointer items-center gap-3 justify-self-start rounded-[4px] border-0 bg-transparent p-0 text-left"
           >
             <span className="neu-nav__logo-mark">
               <HandHeart className="h-5 w-5" strokeWidth={2.1} aria-hidden="true" />
@@ -66,7 +66,7 @@ export function TopNavBar({
           <a
             href="/"
             aria-label="Red Solidaria — Inicio"
-            className="inline-flex items-center gap-3 justify-self-start rounded-full"
+            className="inline-flex items-center gap-3 justify-self-start rounded-[4px]"
           >
             <span className="neu-nav__logo-mark">
               <HandHeart className="h-5 w-5" strokeWidth={2.1} aria-hidden="true" />

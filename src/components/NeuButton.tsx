@@ -28,7 +28,7 @@ const sizeClasses: Record<NeuButtonSize, string> = {
   icon: 'neu-button--icon',
 };
 
-/** Tactile neumorphic button with clear primary/secondary hierarchy. */
+/** Flat, accessible button with clear primary/secondary hierarchy. */
 export const NeuButton = forwardRef<HTMLButtonElement, NeuButtonProps>(function NeuButton(
   {
     variant = 'secondary',

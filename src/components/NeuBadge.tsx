@@ -9,7 +9,7 @@ export interface NeuBadgeProps extends HTMLAttributes<HTMLSpanElement> {
   dot?: boolean;
 }
 
-/** Compact pill for milestones, seals and status labels. */
+/** Compact flat status label for milestones, seals and status labels. */
 export function NeuBadge({
   tone = 'neutral',
   icon,
@@ -22,7 +22,7 @@ export function NeuBadge({
     <span className={cn('neu-badge', `neu-badge--${tone}`, className)} {...rest}>
       {dot ? (
         <span
-          className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-current"
+          className="inline-block h-1.5 w-1.5 shrink-0 rounded-[2px] bg-current"
           aria-hidden="true"
         />
       ) : null}

@@ -1,54 +1,60 @@
 @import 'tailwindcss';
 
 /* ==========================================================================
-   Red Solidaria — Neumorphism 2.0 design tokens
-   Base palette from docs/SPEC.md, refreshed aliases from docs/ui/ design system.
+   Red Solidaria — Diseño Web Sostenible (2026)
+   Flat, modular, WCAG AA/AAA. No neumorphism, no double shadows, no blur.
+   Tokens follow docs/UI_V2_PLAN.md.
    ========================================================================== */
 
 @theme {
-  /* Surfaces */
-  --color-neu-bg: #eef3f1;
-  --color-neu-surface: #f4f8f6;
-  --color-neu-surface-inset: #e5e9e7;
+  /* Surfaces (light) */
+  --color-neu-bg: #fafbf9;
+  --color-neu-surface: #ffffff;
+  --color-neu-surface-inset: #f1f5f3;
 
   /* Brand */
-  --color-neu-primary: #0f766e;
-  --color-neu-primary-strong: #0b4f4a;
-  --color-neu-on-primary: #ffffff;
-  --color-neu-accent: #064e3b;
+  --color-neu-primary: #0f5e57;
+  --color-neu-primary-strong: #0b3d2e;
+  --color-neu-on-primary: #fafbf9;
+  --color-neu-accent: #bfead7;
+  --color-neu-hero: #bfead7;
+  --color-neu-hero-ink: #062f26;
 
-  /* Status */
-  --color-neu-warning: #d97706;
+  /* Status: 1px border + dark text */
+  --color-neu-success: #064e3b;
+  --color-neu-success-soft: #d1fae5;
+  --color-neu-success-ink: #064e3b;
+  --color-neu-warning: #78350f;
   --color-neu-warning-soft: #fef3c7;
   --color-neu-warning-ink: #78350f;
-  --color-neu-success-soft: #d8efea;
-  --color-neu-success-ink: #063531;
-  --color-neu-error: #ba1a1a;
+  --color-neu-locked: #0c4a6e;
+  --color-neu-locked-soft: #e0f2fe;
+  --color-neu-locked-ink: #0c4a6e;
+  --color-neu-error: #7f1d1d;
+  --color-neu-error-soft: #fee2e2;
+  --color-neu-error-ink: #7f1d1d;
 
   /* Text & lines */
-  --color-neu-ink: #0f2924;
-  --color-neu-muted: #475569;
-  --color-neu-outline: #dce2df;
+  --color-neu-ink: #0b3d2e;
+  --color-neu-muted: #2c423b;
+  --color-neu-outline: #0b3d2e;
 
   /* Typography */
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-display: 'Plus Jakarta Sans', 'Inter', ui-sans-serif, system-ui, sans-serif;
 
-  /* Radii */
-  --radius-neu-sm: 12px;
-  --radius-neu-md: 18px;
-  --radius-neu-lg: 20px;
-  --radius-neu-xl: 24px;
-  --radius-neu-pill: 9999px;
+  /* Radii: 0px-6px */
+  --radius-neu-sm: 2px;
+  --radius-neu-md: 4px;
+  --radius-neu-lg: 6px;
+  --radius-neu-xl: 6px;
+  --radius-neu-pill: 4px;
 
-  /* Soft double shadows */
-  --shadow-neu-raised: -6px -6px 14px rgba(255, 255, 255, 0.85),
-    6px 6px 14px rgba(163, 177, 172, 0.42);
-  --shadow-neu-raised-sm: -4px -4px 10px rgba(255, 255, 255, 0.8),
-    4px 4px 10px rgba(163, 177, 172, 0.35);
-  --shadow-neu-inset: inset 4px 4px 8px rgba(163, 177, 172, 0.35),
-    inset -4px -4px 8px rgba(255, 255, 255, 0.85);
-  --shadow-neu-primary: 0 10px 24px rgba(15, 118, 110, 0.28);
+  /* Flat surfaces: no shadows (aliases kept for existing components) */
+  --shadow-neu-raised: none;
+  --shadow-neu-raised-sm: none;
+  --shadow-neu-inset: none;
+  --shadow-neu-primary: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -56,39 +62,42 @@
    -------------------------------------------------------------------------- */
 
 :root {
-  --neu-border-subtle: rgba(255, 255, 255, 0.7);
-  --neu-nav-bg: rgba(238, 243, 241, 0.88);
+  --neu-border-subtle: #0b3d2e;
+  --neu-divider: #cbd9d2;
+  --neu-nav-bg: #fafbf9;
   --neu-transition: 150ms cubic-bezier(0.2, 0, 0, 1);
   color-scheme: light;
 }
 
-/* Dark palette from docs/ui/red_solidaria_design_system(1).md */
+/* OLED dark palette */
 :root[data-theme='dark'] {
-  --color-neu-bg: #0d1514;
-  --color-neu-surface: #14201e;
-  --color-neu-surface-inset: #09100f;
-  --color-neu-primary: #7cc4b9;
-  --color-neu-primary-strong: #b2eee7;
-  --color-neu-on-primary: #062421;
-  --color-neu-accent: #e4eeec;
-  --color-neu-warning: #f59e0b;
-  --color-neu-warning-soft: #4d2b0d;
-  --color-neu-warning-ink: #ffdcc3;
-  --color-neu-success-soft: #163b37;
-  --color-neu-success-ink: #b2eee7;
-  --color-neu-error: #ffb4ab;
-  --color-neu-ink: #e4eeec;
-  --color-neu-muted: #9cb0ac;
-  --color-neu-outline: #24322f;
-  --shadow-neu-raised: -6px -6px 14px rgba(255, 255, 255, 0.03),
-    6px 6px 14px rgba(0, 0, 0, 0.45);
-  --shadow-neu-raised-sm: -4px -4px 10px rgba(255, 255, 255, 0.03),
-    4px 4px 10px rgba(0, 0, 0, 0.4);
-  --shadow-neu-inset: inset 4px 4px 8px rgba(0, 0, 0, 0.45),
-    inset -4px -4px 8px rgba(255, 255, 255, 0.03);
-  --shadow-neu-primary: 0 10px 24px rgba(124, 196, 185, 0.22);
-  --neu-border-subtle: rgba(255, 255, 255, 0.06);
-  --neu-nav-bg: rgba(13, 21, 20, 0.88);
+  --color-neu-bg: #0c1512;
+  --color-neu-surface: #12211c;
+  --color-neu-surface-inset: #0a120f;
+  --color-neu-primary: #bfead7;
+  --color-neu-primary-strong: #d7f3e8;
+  --color-neu-on-primary: #062f26;
+  --color-neu-accent: #3a544b;
+  --color-neu-hero: #14332b;
+  --color-neu-hero-ink: #bfead7;
+  --color-neu-success: #a7f3d0;
+  --color-neu-success-soft: #0e3a2f;
+  --color-neu-success-ink: #a7f3d0;
+  --color-neu-warning: #fbbf24;
+  --color-neu-warning-soft: #3b2a0b;
+  --color-neu-warning-ink: #fde68a;
+  --color-neu-locked: #bae6fd;
+  --color-neu-locked-soft: #0c2e40;
+  --color-neu-locked-ink: #bae6fd;
+  --color-neu-error: #fca5a5;
+  --color-neu-error-soft: #3b1515;
+  --color-neu-error-ink: #fecaca;
+  --color-neu-ink: #f2f7f4;
+  --color-neu-muted: #a8bdb5;
+  --color-neu-outline: #3a544b;
+  --neu-border-subtle: #3a544b;
+  --neu-divider: #24372f;
+  --neu-nav-bg: #0c1512;
   color-scheme: dark;
 }
 
@@ -109,6 +118,7 @@
     font-family: var(--font-sans);
     font-size: 16px;
     line-height: 24px;
+    font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -125,12 +135,12 @@
 
   :focus-visible {
     outline: 2px solid var(--color-neu-primary);
-    outline-offset: 3px;
+    outline-offset: 2px;
   }
 
   ::selection {
-    background-color: var(--color-neu-success-soft);
-    color: var(--color-neu-success-ink);
+    background-color: var(--color-neu-hero);
+    color: var(--color-neu-hero-ink);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -146,42 +156,40 @@
 }
 
 /* --------------------------------------------------------------------------
-   Components
+   Components — flat, bordered, low-radius
    -------------------------------------------------------------------------- */
 
 @layer components {
   /* Card ------------------------------------------------------------------ */
   .neu-card {
     position: relative;
-    border: 1px solid var(--neu-border-subtle);
+    border: 1px solid var(--color-neu-outline);
     border-radius: var(--radius-neu-lg);
     background-color: var(--color-neu-surface);
-    box-shadow: var(--shadow-neu-raised);
+    box-shadow: none;
   }
 
   .neu-card--inset {
-    border-color: transparent;
+    border-color: var(--color-neu-outline);
     background-color: var(--color-neu-surface-inset);
-    box-shadow: var(--shadow-neu-inset);
+    box-shadow: none;
   }
 
   .neu-card--interactive {
     cursor: pointer;
     transition:
-      transform var(--neu-transition),
-      box-shadow var(--neu-transition);
+      border-color var(--neu-transition),
+      background-color var(--neu-transition);
   }
 
   .neu-card--interactive:hover {
-    transform: translateY(-2px);
-    box-shadow:
-      -7px -7px 16px rgba(255, 255, 255, 0.9),
-      8px 8px 18px rgba(163, 177, 172, 0.46);
+    border-color: var(--color-neu-primary);
+    background-color: var(--color-neu-hero);
+    color: var(--color-neu-hero-ink);
   }
 
   .neu-card--interactive:active {
-    transform: translateY(0);
-    box-shadow: var(--shadow-neu-inset);
+    background-color: var(--color-neu-surface-inset);
   }
 
   /* Button ---------------------------------------------------------------- */
@@ -191,20 +199,20 @@
     justify-content: center;
     gap: 8px;
     border: 1px solid transparent;
-    border-radius: 16px;
-    padding: 10px 20px;
+    border-radius: var(--radius-neu-md);
+    padding: 10px 18px;
     font-family: var(--font-sans);
     font-size: 14px;
     font-weight: 600;
     line-height: 20px;
-    letter-spacing: 0.1px;
+    letter-spacing: 0;
     white-space: nowrap;
     cursor: pointer;
     user-select: none;
+    font-variant-numeric: tabular-nums;
     transition:
-      transform var(--neu-transition),
-      box-shadow var(--neu-transition),
       background-color var(--neu-transition),
+      border-color var(--neu-transition),
       color var(--neu-transition),
       opacity var(--neu-transition);
   }
@@ -213,70 +221,72 @@
   .neu-button[aria-disabled='true'] {
     cursor: not-allowed;
     opacity: 0.55;
-    transform: none;
-  }
-
-  .neu-button:active:not(:disabled) {
-    transform: translateY(1px);
   }
 
   .neu-button--primary {
+    border-color: var(--color-neu-primary-strong);
     background-color: var(--color-neu-primary);
     color: var(--color-neu-on-primary);
-    box-shadow: var(--shadow-neu-primary);
   }
 
   .neu-button--primary:hover:not(:disabled) {
+    border-color: var(--color-neu-primary-strong);
     background-color: var(--color-neu-primary-strong);
+    color: var(--color-neu-on-primary);
   }
 
   .neu-button--primary:active:not(:disabled) {
-    box-shadow: var(--shadow-neu-inset);
+    border-color: var(--color-neu-primary);
+    background-color: var(--color-neu-primary);
+    color: var(--color-neu-on-primary);
   }
 
   .neu-button--secondary {
-    border-color: var(--neu-border-subtle);
+    border-color: var(--color-neu-outline);
     background-color: var(--color-neu-surface);
     color: var(--color-neu-ink);
-    box-shadow: var(--shadow-neu-raised-sm);
   }
 
   .neu-button--secondary:hover:not(:disabled) {
-    background-color: var(--color-neu-surface-inset);
+    border-color: var(--color-neu-primary-strong);
+    background-color: var(--color-neu-hero);
+    color: var(--color-neu-hero-ink);
   }
 
   .neu-button--secondary:active:not(:disabled) {
-    box-shadow: var(--shadow-neu-inset);
+    background-color: var(--color-neu-surface-inset);
   }
 
   .neu-button--ghost {
+    border-color: transparent;
     background-color: transparent;
     color: var(--color-neu-muted);
   }
 
   .neu-button--ghost:hover:not(:disabled) {
+    border-color: var(--color-neu-outline);
     background-color: var(--color-neu-surface);
     color: var(--color-neu-ink);
-    box-shadow: var(--shadow-neu-raised-sm);
   }
 
   .neu-button--sm {
-    padding: 8px 16px;
+    padding: 6px 12px;
     font-size: 13px;
+    line-height: 18px;
   }
 
   .neu-button--lg {
-    padding: 14px 28px;
+    padding: 12px 22px;
     font-size: 16px;
     line-height: 24px;
-    border-radius: 18px;
+    border-radius: var(--radius-neu-lg);
   }
 
   .neu-button--icon {
-    width: 42px;
-    height: 42px;
+    width: 40px;
+    height: 40px;
     padding: 0;
-    border-radius: var(--radius-neu-pill);
+    border-radius: var(--radius-neu-md);
   }
 
   .neu-button--full {
@@ -289,37 +299,45 @@
     align-items: center;
     gap: 6px;
     border: 1px solid transparent;
-    border-radius: var(--radius-neu-pill);
-    padding: 6px 12px;
+    border-radius: var(--radius-neu-md);
+    padding: 4px 8px;
     font-family: var(--font-sans);
     font-size: 12px;
     font-weight: 600;
     line-height: 16px;
-    letter-spacing: 0.2px;
+    letter-spacing: 0;
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
 
   .neu-badge--success {
+    border-color: var(--color-neu-success-ink);
     background-color: var(--color-neu-success-soft);
     color: var(--color-neu-success-ink);
   }
 
   .neu-badge--warning {
+    border-color: var(--color-neu-warning-ink);
     background-color: var(--color-neu-warning-soft);
     color: var(--color-neu-warning-ink);
   }
 
-  .neu-badge--neutral,
   .neu-badge--locked {
+    border-color: var(--color-neu-locked-ink);
+    background-color: var(--color-neu-locked-soft);
+    color: var(--color-neu-locked-ink);
+  }
+
+  .neu-badge--neutral {
+    border-color: var(--color-neu-outline);
     background-color: var(--color-neu-surface);
     color: var(--color-neu-muted);
-    box-shadow: var(--shadow-neu-raised-sm);
   }
 
   .neu-badge--brand {
-    background-color: var(--color-neu-success-soft);
-    color: var(--color-neu-success-ink);
-    box-shadow: var(--shadow-neu-raised-sm);
+    border-color: var(--color-neu-hero-ink);
+    background-color: var(--color-neu-hero);
+    color: var(--color-neu-hero-ink);
   }
 
   /* Progress -------------------------------------------------------------- */
@@ -347,27 +365,24 @@
   }
 
   .neu-progress__track {
-    height: 12px;
+    height: 10px;
     width: 100%;
     overflow: hidden;
-    border-radius: var(--radius-neu-pill);
+    border: 1px solid var(--color-neu-outline);
+    border-radius: var(--radius-neu-md);
     background-color: var(--color-neu-surface-inset);
-    box-shadow: var(--shadow-neu-inset);
+    box-shadow: none;
   }
 
   .neu-progress__bar {
     height: 100%;
-    border-radius: inherit;
-    background: linear-gradient(
-      90deg,
-      var(--color-neu-primary-strong),
-      var(--color-neu-primary)
-    );
+    border-radius: 0;
+    background-color: var(--color-neu-primary);
     transition: width 240ms cubic-bezier(0.2, 0, 0, 1);
   }
 
   .neu-progress--sm .neu-progress__track {
-    height: 8px;
+    height: 6px;
   }
 
   /* Top navigation -------------------------------------------------------- */
@@ -375,30 +390,28 @@
     position: sticky;
     top: 0;
     z-index: 40;
-    border-bottom: 1px solid var(--neu-border-subtle);
+    border-bottom: 1px solid var(--color-neu-outline);
     background-color: var(--neu-nav-bg);
-    backdrop-filter: blur(12px);
   }
 
   .neu-nav__logo-mark {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 44px;
-    height: 44px;
-    border: 1px solid var(--neu-border-subtle);
-    border-radius: var(--radius-neu-pill);
-    background-color: var(--color-neu-surface);
-    color: var(--color-neu-primary-strong);
-    box-shadow: var(--shadow-neu-raised-sm);
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--color-neu-outline);
+    border-radius: var(--radius-neu-md);
+    background-color: var(--color-neu-hero);
+    color: var(--color-neu-hero-ink);
   }
 
   .neu-nav__brand {
     font-family: var(--font-display);
-    font-size: 20px;
+    font-size: 18px;
     font-weight: 700;
-    line-height: 28px;
-    letter-spacing: -0.2px;
+    line-height: 24px;
+    letter-spacing: 0;
     color: var(--color-neu-ink);
   }
 
@@ -406,16 +419,16 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    padding: 4px;
-    border-radius: var(--radius-neu-pill);
-    background-color: var(--color-neu-surface-inset);
-    box-shadow: var(--shadow-neu-inset);
+    padding: 2px;
+    border: 1px solid var(--color-neu-outline);
+    border-radius: var(--radius-neu-md);
+    background-color: var(--color-neu-surface);
   }
 
   .neu-segmented__option {
-    border: 0;
-    border-radius: var(--radius-neu-pill);
-    padding: 6px 16px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-neu-sm);
+    padding: 5px 12px;
     background-color: transparent;
     color: var(--color-neu-muted);
     font-family: var(--font-sans);
@@ -427,17 +440,18 @@
     transition:
       background-color var(--neu-transition),
       color var(--neu-transition),
-      box-shadow var(--neu-transition);
+      border-color var(--neu-transition);
   }
 
   .neu-segmented__option:hover {
+    background-color: var(--color-neu-surface-inset);
     color: var(--color-neu-ink);
   }
 
   .neu-segmented__option[aria-pressed='true'] {
-    background-color: var(--color-neu-surface);
-    color: var(--color-neu-ink);
-    box-shadow: var(--shadow-neu-raised-sm);
+    border-color: var(--color-neu-primary-strong);
+    background-color: var(--color-neu-hero);
+    color: var(--color-neu-hero-ink);
   }
 
   /* Table ----------------------------------------------------------------- */
@@ -445,14 +459,16 @@
     border-collapse: collapse;
     font-size: 14px;
     line-height: 20px;
+    font-variant-numeric: tabular-nums;
   }
 
   .neu-table thead th {
-    padding: 16px 24px;
-    font-size: 12px;
-    font-weight: 600;
+    padding: 12px 16px;
+    font-size: 11px;
+    font-weight: 700;
     line-height: 16px;
-    letter-spacing: 0.2px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     color: var(--color-neu-muted);
     white-space: nowrap;
   }
@@ -463,13 +479,13 @@
 
   .neu-table tbody th,
   .neu-table tbody td {
-    padding: 18px 24px;
+    padding: 14px 16px;
     vertical-align: middle;
   }
 
   .neu-table tbody th {
     font-family: var(--font-display);
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 600;
     color: var(--color-neu-ink);
     white-space: nowrap;
@@ -481,9 +497,10 @@
     -moz-appearance: textfield;
     min-width: 0;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--radius-neu-md);
     background-color: transparent;
     color: var(--color-neu-ink);
+    font-variant-numeric: tabular-nums;
   }
 
   .neu-amount-input::-webkit-outer-spin-button,
@@ -512,7 +529,7 @@
   }
 
   .print-certificate {
-    border: 1px solid var(--color-neu-outline) !important;
+    border: 1px solid #0b3d2e !important;
     background: #ffffff !important;
     box-shadow: none !important;
     break-inside: avoid;

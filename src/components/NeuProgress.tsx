@@ -11,7 +11,7 @@ export interface NeuProgressProps extends Omit<HTMLAttributes<HTMLDivElement>, '
   size?: 'sm' | 'md';
 }
 
-/** Accessible progress bar with an inset track and soft emerald fill. */
+/** Accessible progress bar with a bordered track and solid primary fill. */
 export function NeuProgress({
   value,
   max = 100,
