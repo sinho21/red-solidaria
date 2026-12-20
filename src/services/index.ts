@@ -40,10 +40,13 @@ import {
   type SignUpInput,
   type SupabaseAuthService,
 } from './supabase';
-import { getStellarConfig, readEnvString, stellarExplorerTxUrl } from './stellar/config';
+import { getStellarConfig, isStellarTxHash, readEnvString, stellarExplorerTxUrl } from './stellar/config';
 import {
   createEscrowService,
+  EscrowError,
+  readTrustlessWorkEnvConfig,
   type EscrowHandleResult,
+  type EscrowSigner,
   type EscrowSnapshotResult,
   type ReleaseMilestoneOutcome,
   type StellarEscrowService,
@@ -60,6 +63,7 @@ import {
   type SealIssueResult,
   type StellarSealService,
 } from './stellar/seal';
+import { createStellarSealSubmitter } from './stellar/sealSubmitter';
 import { createWalletService, type StellarWalletService } from './stellar/wallet';
 import {
   createCampaignDraftService,
@@ -95,10 +99,39 @@ export const repository: RedSolidariaRepository = isSupabaseConfigured
 
 export const authService: SupabaseAuthService = createSupabaseAuthService();
 export const walletService: StellarWalletService = createWalletService({ demoMode: isDemoMode });
-export const escrowService: StellarEscrowService = createEscrowService({ demoMode: isDemoMode });
+
+/** Latest connected wallet address, used by the escrow signer port in real mode. */
+let connectedWalletAddress: string | null = null;
+
+const walletSigner: EscrowSigner = {
+  get address() {
+    return connectedWalletAddress ?? '';
+  },
+  signTransaction: (xdr) => walletService.signTransaction(xdr),
+};
+
+const trustlessEnvConfig = readTrustlessWorkEnvConfig();
+export const escrowService: StellarEscrowService = createEscrowService({
+  demoMode: isDemoMode,
+  ...trustlessEnvConfig,
+  signer: walletSigner,
+});
+
+const sealSubmitter = createStellarSealSubmitter({
+  network: getStellarConfig().network,
+  ...(readEnvString('VITE_STELLAR_HORIZON_URL')
+    ? { horizonUrl: readEnvString('VITE_STELLAR_HORIZON_URL') }
+    : {}),
+  signer: {
+    getAddress: async () => (await walletService.getConnection())?.address ?? null,
+    signTransaction: (xdr) => walletService.signTransaction(xdr),
+  },
+});
+
 export const sealService: StellarSealService = createSealService({
   demoMode: isDemoMode,
   persistence: repository,
+  submitter: sealSubmitter,
 });
 
 const configuredRate = readEnvString('VITE_USDC_TO_COP_RATE');
@@ -240,8 +273,15 @@ export interface WalletFacade {
 }
 
 export const wallet: WalletFacade = {
-  connect: () => walletService.connect(),
-  disconnect: () => walletService.disconnect(),
+  async connect() {
+    const connection = await walletService.connect();
+    connectedWalletAddress = connection.address;
+    return connection;
+  },
+  async disconnect() {
+    await walletService.disconnect();
+    connectedWalletAddress = null;
+  },
   getConnection: () => walletService.getConnection(),
   async getState() {
     const connection = await walletService.getConnection();
@@ -278,7 +318,26 @@ export const escrow: EscrowFacade = {
   isSimulated: () => escrowService.isSimulated(),
   createEscrow: (input) => escrowService.createEscrow(input),
   donate: (input) => escrowService.createEscrow(input),
-  releaseMilestone: (input) => escrowService.releaseMilestone(input),
+  async releaseMilestone(input) {
+    const outcome = await escrowService.releaseMilestone(input);
+    // Real releases persist their Stellar tx hash on the milestone row.
+    if (!outcome.isSimulated && isStellarTxHash(outcome.txHash)) {
+      try {
+        await repository.updateMilestoneStatus(
+          input.milestoneId,
+          'RELEASED',
+          outcome.txHash.toLowerCase(),
+        );
+      } catch (error) {
+        throw new EscrowError(
+          `Milestone released on Stellar (tx ${outcome.txHash}) but saving the tx hash to Supabase failed: ${
+            error instanceof Error ? error.message : 'unknown error'
+          }`,
+        );
+      }
+    }
+    return outcome;
+  },
   getEscrow: (campaignId) => escrowService.getEscrow(campaignId),
 };
 
@@ -307,17 +366,14 @@ export const seal: SealFacade = {
     return sealService.issueSeal({ organizationId, technicalHash, completedAt });
   },
   getExplorerUrl(txHash) {
-    const trimmed = txHash.trim();
-    if (!isStellarTxHashHex(trimmed)) {
+    const trimmed = txHash.trim().replace(/^0x/i, '');
+    if (!isStellarTxHash(trimmed)) {
       return null;
     }
-    return sealExplorerUrl(trimmed) ?? stellarExplorerTxUrl(trimmed);
+    const normalized = trimmed.toLowerCase();
+    return sealExplorerUrl(normalized) ?? stellarExplorerTxUrl(normalized);
   },
 };
-
-function isStellarTxHashHex(value: string): boolean {
-  return /^[0-9a-f]{64}$/i.test(value);
-}
 
 /* -------------------------------------------------------------------------- */
 /* AI facade                                                                  */

@@ -1,37 +1,41 @@
 const STELLAR_TX_HASH_PATTERN = /^[0-9a-f]{64}$/i;
+const DEMO_TX_PREFIX = 'DEMO-';
 
 /**
- * Return a 64-character lowercase hex hash without `0x` prefix.
+ * Return a normalized Stellar transaction hash without `0x` prefix.
  *
- * Demo seed records may use short labels instead of real Stellar hashes; those
- * are expanded deterministically so explorer links and truncated previews stay
- * consistent and never expose a `0x` prefix.
+ * Real Stellar hashes are 64-character hex strings and are lowercased.
+ * Demo labels (for example `DEMO-TX-DON-0001`) are NOT expanded or disguised
+ * as a fake Stellar hash: they are returned trimmed as-is so the UI can label
+ * them honestly as simulated.
  */
 export function normalizeStellarTxHash(txHash: string): string {
-  const trimmed = txHash.trim().replace(/^0x/i, '');
-  if (STELLAR_TX_HASH_PATTERN.test(trimmed)) {
-    return trimmed.toLowerCase();
+  const trimmed = txHash.trim();
+  if (!trimmed) {
+    return '';
   }
-
-  const seed = trimmed || 'red-solidaria';
-  let stateA = 0x811c9dc5;
-  let stateB = 0x9e3779b9;
-  let expanded = '';
-
-  for (let round = 0; round < 8; round += 1) {
-    for (let index = 0; index < seed.length; index += 1) {
-      stateA = Math.imul(stateA ^ seed.charCodeAt(index), 0x01000193) >>> 0;
-      stateB = Math.imul(stateB ^ (seed.charCodeAt(index) + round * 31), 0x85ebca6b) >>> 0;
-    }
-    expanded += stateA.toString(16).padStart(8, '0');
-    expanded += stateB.toString(16).padStart(8, '0');
+  const withoutPrefix = trimmed.replace(/^0x/i, '');
+  if (STELLAR_TX_HASH_PATTERN.test(withoutPrefix)) {
+    return withoutPrefix.toLowerCase();
   }
-
-  return expanded.slice(0, 64);
+  return trimmed;
 }
 
-/** Shorten a normalized hash for compact on-screen previews. */
+/** True when the label is an explicit demo/simulated transaction marker. */
+export function isDemoTxHash(txHash: string): boolean {
+  return txHash.trim().toUpperCase().startsWith(DEMO_TX_PREFIX);
+}
+
+/** True only for a real 64-character Stellar transaction hash. */
+export function isStellarTxHash(txHash: string): boolean {
+  return STELLAR_TX_HASH_PATTERN.test(txHash.trim().replace(/^0x/i, ''));
+}
+
+/** Shorten a normalized hash/label for compact on-screen previews. */
 export function shortenTxHash(txHash: string, head = 10, tail = 6): string {
   const normalized = normalizeStellarTxHash(txHash);
+  if (normalized.length <= head + tail + 1) {
+    return normalized;
+  }
   return `${normalized.slice(0, head)}…${normalized.slice(-tail)}`;
 }

@@ -18,6 +18,7 @@ import type {
 import {
   getStellarConfig,
   getTrustlessWorkBaseUrl,
+  readEnvString,
   type StellarNetwork,
 } from './config';
 import { assertSha256Hex } from './hash';
@@ -38,7 +39,11 @@ function roundAmount(value: number): number {
 }
 
 export type EscrowHandleResult = EscrowHandle & { isSimulated: boolean };
-export type ReleaseMilestoneOutcome = ReleaseMilestoneResult & { isSimulated: boolean };
+export type ReleaseMilestoneOutcome = ReleaseMilestoneResult & {
+  isSimulated: boolean;
+  /** Hash of the `change-milestone-status` tx that anchored the evidence SHA-256. */
+  evidenceTxHash?: string;
+};
 export type EscrowSnapshotResult = EscrowSnapshot & { isSimulated: boolean };
 
 export interface TrustlessWorkRoles {
@@ -343,14 +348,44 @@ export class StellarEscrowService implements EscrowService {
     }
 
     /*
-     * The documented release-milestone-funds payload only accepts contractId,
-     * releaseSigner and milestoneIndex. Anchor evidenceHash beforehand with
-     * POST /escrow/multi-release/change-milestone-status using
-     * {contractId, milestoneIndex, newEvidence: evidenceHash, newStatus,
-     * serviceProvider}, then sign/send that transaction as the service provider.
-     * This release call does not perform that role-specific update; only the
-     * SHA-256 hash may be anchored, never a private file or storage path.
+     * Trustless Work V1 multi-release flow:
+     * 1) POST /escrow/multi-release/change-milestone-status anchors ONLY the
+     *    evidence SHA-256 hex in `newEvidence` (never the private file, name,
+     *    storage path or any PII) and marks progress as `completed`.
+     * 2) POST /escrow/multi-release/release-milestone-funds releases the
+     *    milestone amount to the service provider.
+     * Each endpoint returns an unsigned XDR that the connected wallet signs
+     * and `/helper/send-transaction` submits before moving to the next step.
      */
+    const anchorResponse = await this.request(
+      config.apiKey,
+      'POST',
+      '/escrow/multi-release/change-milestone-status',
+      {
+        contractId,
+        milestoneIndex: String(milestoneIndex),
+        newEvidence: input.evidenceHash,
+        newStatus: 'completed',
+        serviceProvider: config.roles.serviceProvider,
+      },
+    );
+    const anchorUnsignedTransaction = pickString(anchorResponse, [
+      'unsignedTransaction',
+      'unsignedXdr',
+      'unsignedTransactionXdr',
+      'xdr',
+    ]);
+    if (!anchorUnsignedTransaction) {
+      throw new EscrowError(
+        'Trustless Work did not return an unsigned transaction to anchor the milestone evidence.',
+      );
+    }
+    const evidenceTxHash = await this.signAndSend(
+      config.apiKey,
+      anchorUnsignedTransaction,
+      config.signer,
+    );
+
     const response = await this.request(
       config.apiKey,
       'POST',
@@ -379,6 +414,7 @@ export class StellarEscrowService implements EscrowService {
       txHash,
       releasedAt: new Date().toISOString(),
       isSimulated: false,
+      evidenceTxHash,
     };
   }
 
@@ -578,13 +614,15 @@ export class StellarEscrowService implements EscrowService {
       missing.push('VITE_TRUSTLESS_WORK_API_KEY');
     }
     if (!roles) {
-      missing.push('roles');
+      missing.push(
+        'roles (VITE_TRUSTLESS_WORK_APPROVER_ADDRESS, VITE_TRUSTLESS_WORK_SERVICE_PROVIDER_ADDRESS, VITE_TRUSTLESS_WORK_PLATFORM_ADDRESS, VITE_TRUSTLESS_WORK_RELEASE_SIGNER_ADDRESS, VITE_TRUSTLESS_WORK_DISPUTE_RESOLVER_ADDRESS)',
+      );
     }
     if (!trustline) {
-      missing.push('trustline');
+      missing.push('trustline (VITE_TRUSTLESS_WORK_TRUSTLINE_ADDRESS)');
     }
-    if (!signer) {
-      missing.push('signer');
+    if (!signer || !signer.address.trim()) {
+      missing.push('signer (connected Varial/Freighter wallet)');
     }
     if (missing.length > 0 || !apiKey || !roles || !trustline || !signer) {
       throw new EscrowConfigurationError(
@@ -670,4 +708,31 @@ export class StellarEscrowService implements EscrowService {
 
 export function createEscrowService(options?: TrustlessWorkOptions): StellarEscrowService {
   return new StellarEscrowService(options);
+}
+
+/**
+ * Reads optional PUBLIC Trustless Work roles/trustline from `VITE_*` env vars.
+ * Only public Stellar addresses are accepted here; never seeds or secrets.
+ */
+export function readTrustlessWorkEnvConfig(): Pick<TrustlessWorkOptions, 'roles' | 'trustline'> {
+  const approver = readEnvString('VITE_TRUSTLESS_WORK_APPROVER_ADDRESS');
+  const serviceProvider = readEnvString('VITE_TRUSTLESS_WORK_SERVICE_PROVIDER_ADDRESS');
+  const platformAddress = readEnvString('VITE_TRUSTLESS_WORK_PLATFORM_ADDRESS');
+  const releaseSigner = readEnvString('VITE_TRUSTLESS_WORK_RELEASE_SIGNER_ADDRESS');
+  const disputeResolver = readEnvString('VITE_TRUSTLESS_WORK_DISPUTE_RESOLVER_ADDRESS');
+  const trustlineAddress = readEnvString('VITE_TRUSTLESS_WORK_TRUSTLINE_ADDRESS');
+  const trustlineSymbol = readEnvString('VITE_TRUSTLESS_WORK_TRUSTLINE_SYMBOL') ?? 'USDC';
+
+  const roles =
+    approver && serviceProvider && platformAddress && releaseSigner && disputeResolver
+      ? { approver, serviceProvider, platformAddress, releaseSigner, disputeResolver }
+      : undefined;
+  const trustline = trustlineAddress
+    ? { address: trustlineAddress, symbol: trustlineSymbol }
+    : undefined;
+
+  return {
+    ...(roles ? { roles } : {}),
+    ...(trustline ? { trustline } : {}),
+  };
 }

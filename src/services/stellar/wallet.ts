@@ -43,7 +43,14 @@ export class WalletUnavailableError extends Error {
   }
 }
 
-const PROVIDER_KEYS = ['freighterApi', 'freighter', 'varial', 'varialWallet'] as const;
+const PROVIDER_KEYS = [
+  'freighterApi',
+  'freighter',
+  'varial',
+  'varialWallet',
+  'varialApi',
+  'varialWalletApi',
+] as const;
 
 function getInjectedProvider(): InjectedStellarProvider | null {
   if (typeof window === 'undefined') {
