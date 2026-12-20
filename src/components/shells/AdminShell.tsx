@@ -99,7 +99,7 @@ export function AdminShell({
           <button
             type="button"
             onClick={onLogout}
-            className="inline-flex w-full shrink-0 items-center gap-2 rounded-[4px] border border-transparent px-3 py-2 text-left text-sm font-semibold text-[#DCEBE5] transition-colors hover:border-[#3A544B] hover:bg-[#12211C] hover:text-[#FAFBF9]"
+            className="neu-button neu-button--danger-on-dark w-full justify-start px-3 py-2 text-sm font-semibold"
           >
             <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
             Cerrar sesión

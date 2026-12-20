@@ -27,6 +27,7 @@ import {
 } from './features/shared/useAppData';
 import { OrgFinanceView } from './features/transparency/OrgFinanceView';
 import { TransparencyView } from './features/transparency/TransparencyView';
+import { RenovaSealView } from './features/training/RenovaSealView';
 import { TrainingSealView } from './features/training/TrainingSealView';
 
 type Theme = 'light' | 'dark';
@@ -169,13 +170,17 @@ export default function App() {
   };
 
   const renderOrgContent = () => {
-    if (orgSection === 'fortalecimiento' || orgSection === 'sello') {
+    if (orgSection === 'training') {
       return (
         <TrainingSealView
-          onOpenCampaign={() => openOrgCampaignForm('create')}
+          onOpenSeal={() => navigateOrg('seal')}
           onOpenEvidence={() => openOrgEvidence()}
         />
       );
+    }
+
+    if (orgSection === 'seal') {
+      return <RenovaSealView onOpenCampaign={() => openOrgCampaignForm('create')} />;
     }
 
     if (orgSection === 'evidencias') {
@@ -219,10 +224,6 @@ export default function App() {
         organizationName={campaign.organizationName}
         activeSection={orgSection}
         onNavigate={navigateOrg}
-        onPublicView={() => {
-          setOrgPreviewPublic(true);
-          scrollToTop();
-        }}
         onLogout={handleLogout}
         sealIssued={app.seal.state === 'ISSUED'}
       >

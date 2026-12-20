@@ -4,7 +4,6 @@ import {
   BookOpen,
   ChartColumn,
   CircleCheck,
-  ExternalLink,
   FileCheck2,
   FolderKanban,
   LayoutDashboard,
@@ -16,8 +15,8 @@ import { NeuBadge } from '../NeuBadge';
 
 export type OrgSection =
   | 'resumen'
-  | 'fortalecimiento'
-  | 'sello'
+  | 'training'
+  | 'seal'
   | 'campanas'
   | 'evidencias'
   | 'financiero';
@@ -26,7 +25,6 @@ export interface OrgShellProps {
   children: ReactNode;
   activeSection?: OrgSection;
   onNavigate?: (section: OrgSection) => void;
-  onPublicView?: () => void;
   onLogout?: () => void;
   organizationName?: string;
   sealIssued?: boolean;
@@ -35,8 +33,8 @@ export interface OrgShellProps {
 
 const ORG_NAV: Array<{ id: OrgSection; label: string; icon: LucideIcon }> = [
   { id: 'resumen', label: 'Resumen', icon: LayoutDashboard },
-  { id: 'fortalecimiento', label: 'Fortalecimiento', icon: BookOpen },
-  { id: 'sello', label: 'Sello Renova', icon: Award },
+  { id: 'training', label: 'Fortalecimiento', icon: BookOpen },
+  { id: 'seal', label: 'Sello Renova', icon: Award },
   { id: 'campanas', label: 'Mis campañas', icon: FolderKanban },
   { id: 'evidencias', label: 'Evidencias', icon: FileCheck2 },
   { id: 'financiero', label: 'Tablero financiero', icon: ChartColumn },
@@ -47,7 +45,6 @@ export function OrgShell({
   children,
   activeSection = 'resumen',
   onNavigate,
-  onPublicView,
   onLogout,
   organizationName = 'Colectivo Tambores y sonido',
   sealIssued = true,
@@ -101,16 +98,8 @@ export function OrgShell({
         <div className="border-t border-[#0B3D2E] px-3 py-3">
           <button
             type="button"
-            onClick={onPublicView}
-            className="inline-flex w-full shrink-0 items-center gap-2 rounded-[4px] border border-transparent px-3 py-2 text-left text-sm font-semibold text-[#2C423B] transition-colors hover:border-[#0B3D2E] hover:bg-[#FAFBF9] hover:text-[#0B3D2E]"
-          >
-            <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
-            Ver vista pública ↗
-          </button>
-          <button
-            type="button"
             onClick={onLogout}
-            className="mt-1 inline-flex w-full shrink-0 items-center gap-2 rounded-[4px] border border-transparent px-3 py-2 text-left text-sm font-semibold text-[#2C423B] transition-colors hover:border-[#0B3D2E] hover:bg-[#FAFBF9] hover:text-[#0B3D2E]"
+            className="neu-button neu-button--danger w-full justify-start px-3 py-2 text-sm font-semibold"
           >
             <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
             Cerrar sesión

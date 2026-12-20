@@ -155,6 +155,7 @@ export function LoginPopover({
         ref={triggerRef}
         variant="secondary"
         size="sm"
+        className="h-10 whitespace-nowrap"
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={panelId}

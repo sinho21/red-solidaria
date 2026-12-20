@@ -257,6 +257,60 @@
     background-color: var(--color-neu-surface-inset);
   }
 
+  .neu-button--danger {
+    border-color: #7f1d1d;
+    background-color: #fee2e2;
+    color: #7f1d1d;
+  }
+
+  .neu-button--danger:hover:not(:disabled) {
+    border-color: #b91c1c;
+    background-color: #fecaca;
+    color: #7f1d1d;
+  }
+
+  .neu-button--danger:active:not(:disabled) {
+    border-color: #b91c1c;
+    background-color: #fca5a5;
+    color: #7f1d1d;
+  }
+
+  :root[data-theme='dark'] .neu-button--danger {
+    border-color: #fca5a5;
+    background-color: #3b1212;
+    color: #fecaca;
+  }
+
+  :root[data-theme='dark'] .neu-button--danger:hover:not(:disabled) {
+    border-color: #fecaca;
+    background-color: #4a1717;
+    color: #fee2e2;
+  }
+
+  :root[data-theme='dark'] .neu-button--danger:active:not(:disabled) {
+    border-color: #fecaca;
+    background-color: #2e0e0e;
+    color: #fee2e2;
+  }
+
+  .neu-button--danger-on-dark {
+    border-color: #7f1d1d;
+    background-color: #fee2e2;
+    color: #7f1d1d;
+  }
+
+  .neu-button--danger-on-dark:hover:not(:disabled) {
+    border-color: #b91c1c;
+    background-color: #fecaca;
+    color: #7f1d1d;
+  }
+
+  .neu-button--danger-on-dark:active:not(:disabled) {
+    border-color: #b91c1c;
+    background-color: #fca5a5;
+    color: #7f1d1d;
+  }
+
   .neu-button--ghost {
     border-color: transparent;
     background-color: transparent;
