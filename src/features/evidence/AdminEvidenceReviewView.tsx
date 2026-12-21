@@ -48,8 +48,7 @@ function formatDateTime(iso?: string): string {
 }
 
 function formatUploadedAt(iso?: string): string {
-  const formatted = formatDateTime(iso);
-  return formatted === '—' ? 'Fecha no registrada' : formatted;
+  return formatDateTime(iso);
 }
 
 const MIME_TYPE_BY_EXTENSION: Record<string, string> = {
@@ -85,16 +84,30 @@ export function AdminEvidenceReviewView({
   onOpenAudit,
 }: AdminEvidenceReviewViewProps) {
   const app = useAppData();
-  const campaign = app.campaigns.activeCampaign;
   const evidence = app.evidence.current;
+  const hasEvidence = Boolean(evidence.id);
+  const matchedCampaign = useMemo(() => {
+    if (evidence.milestoneId) {
+      const owner = app.campaigns.items.find((item) =>
+        item.milestones.some((milestoneItem) => milestoneItem.id === evidence.milestoneId),
+      );
+      if (owner) {
+        return owner;
+      }
+    }
+    return app.campaigns.activeCampaign;
+  }, [app.campaigns.activeCampaign, app.campaigns.items, evidence.milestoneId]);
+  const campaign = matchedCampaign;
   const milestone = useMemo(() => {
+    if (!hasEvidence) {
+      return undefined;
+    }
     return (
       campaign.milestones.find((item) => item.id === evidence.milestoneId) ??
       campaign.milestones.find((item) => item.status === 'IN_REVIEW') ??
-      [...campaign.milestones].sort((a, b) => a.order - b.order)[1] ??
       campaign.milestones[0]
     );
-  }, [campaign.milestones, evidence.milestoneId]);
+  }, [campaign.milestones, evidence.milestoneId, hasEvidence]);
 
   const rawEvidenceHash =
     typeof evidence.sha256Hash === 'string' ? evidence.sha256Hash.trim() : '';
@@ -118,11 +131,10 @@ export function AdminEvidenceReviewView({
     message: string;
   } | null>(null);
 
-  const milestoneOrder = milestone?.order ?? 2;
-  const amountCop = milestone?.amountCop ?? 250_000;
-  const amountUsdc = milestone?.amountUsdc ?? 62.5;
-  const deliverable =
-    milestone?.deliverable ?? 'Ensayos, vestuario y presentación comunitaria.';
+  const milestoneOrder = milestone?.order ?? 0;
+  const amountCop = milestone?.amountCop ?? 0;
+  const amountUsdc = milestone?.amountUsdc ?? 0;
+  const deliverable = milestone?.deliverable ?? 'Sin entregable asociado.';
   const hasObservations = observations.trim().length > 0;
   const alreadyReleased = decision === 'RELEASED';
 
@@ -227,6 +239,44 @@ export function AdminEvidenceReviewView({
       <MilestoneStatusBadge status={milestone?.status ?? 'IN_REVIEW'} />
     );
 
+  if (!hasEvidence) {
+    return (
+      <div className="mx-auto w-full max-w-[1180px] px-5 py-8 md:px-8 md:py-10">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-[0.12em] text-neu-muted">
+              REVISIÓN DE EVIDENCIAS · ADMINISTRACIÓN
+            </p>
+            <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-neu-ink md:text-[32px]">
+              Revisión de evidencias
+            </h1>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onBack ? (
+              <NeuButton variant="secondary" size="sm" onClick={onBack}>
+                ← Volver a campaña
+              </NeuButton>
+            ) : null}
+            {onOpenAudit ? (
+              <NeuButton variant="ghost" size="sm" onClick={onOpenAudit}>
+                Ver auditoría
+              </NeuButton>
+            ) : null}
+          </div>
+        </div>
+        <NeuCard padding="lg" className="mt-6">
+          <h2 className="font-display text-xl font-bold text-neu-ink">
+            No hay evidencias pendientes de revisión
+          </h2>
+          <p className="mt-2 max-w-xl text-sm leading-6 text-neu-muted">
+            Cuando una organización suba un comprobante privado para un hito aparecerá aquí con su
+            huella SHA-256 para revisión y aprobación.
+          </p>
+        </NeuCard>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto w-full max-w-[1180px] px-5 py-8 md:px-8 md:py-10">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -307,7 +357,7 @@ export function AdminEvidenceReviewView({
                     Comprobante de compra
                   </p>
                   <p className="mt-0.5 text-sm text-neu-ink">
-                    Factura de cabina de sonido y micrófonos
+                    {evidence.fileName || 'Comprobante privado'}
                   </p>
                   <p className="mt-1 text-xs text-neu-muted">
                     Datos del proveedor y NIT ocultos en la vista pública; solo visibles aquí en
@@ -318,7 +368,9 @@ export function AdminEvidenceReviewView({
                   <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-neu-muted">
                     Fecha del documento
                   </p>
-                  <p className="mt-0.5 text-sm text-neu-ink">12 dic 2026</p>
+                  <p className="mt-0.5 text-sm text-neu-ink">
+                    {formatDateTime(evidence.uploadedAt)}
+                  </p>
                   <p className="mt-0.5 text-xs text-neu-muted">
                     Subido: {formatUploadedAt(evidence.uploadedAt)}
                   </p>
@@ -337,7 +389,9 @@ export function AdminEvidenceReviewView({
                     Hito asociado
                   </p>
                   <p className="mt-0.5 text-sm text-neu-ink">
-                    Hito {milestoneOrder} · {milestone?.title ?? 'Cabina de sonido'}
+                    {milestone
+                      ? `Hito ${milestone.order} · ${milestone.title}`
+                      : 'Sin hito asociado'}
                   </p>
                   <p className="mt-0.5 text-xs text-neu-muted">{deliverable}</p>
                 </div>

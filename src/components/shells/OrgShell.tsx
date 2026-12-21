@@ -46,8 +46,8 @@ export function OrgShell({
   activeSection = 'resumen',
   onNavigate,
   onLogout,
-  organizationName = 'Colectivo Tambores y sonido',
-  sealIssued = true,
+  organizationName = 'Mi organización',
+  sealIssued = false,
   className,
 }: OrgShellProps) {
   return (

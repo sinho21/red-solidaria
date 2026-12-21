@@ -143,6 +143,9 @@ export default function App() {
       goToPublicView('home');
       return;
     }
+    if (!app.auth.isDemoMode) {
+      return;
+    }
     app.auth.login(nextRole === 'organizacion' ? 'organizacion' : 'administracion');
     setRole(nextRole);
   };
@@ -258,7 +261,11 @@ export default function App() {
   if (role === 'organizacion' && !orgPreviewPublic) {
     return withErrorBanner(
       <OrgShell
-        organizationName={campaign.organizationName}
+        organizationName={
+          campaign.organizationName ||
+          app.auth.realSession?.profile.fullName ||
+          'Mi organización'
+        }
         activeSection={orgSection}
         onNavigate={navigateOrg}
         onLogout={handleLogout}

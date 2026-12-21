@@ -24,7 +24,7 @@ function HeroIllustration() {
       className="h-auto w-full max-w-[340px]"
     >
       <title id="hero-illustration-title">
-        Tambores, sonido y hojas hechos con materiales reciclados
+        Proyectos sociales y economía circular verificable
       </title>
       <rect x="8" y="8" width="304" height="224" rx="6" fill="#FAFBF9" stroke="#0B3D2E" strokeWidth="1.5" />
       <circle cx="252" cy="62" r="34" fill="#BFEAD7" stroke="#0B3D2E" strokeWidth="1.5" />
@@ -72,9 +72,14 @@ export function HomeView({
   onOpenTransparency,
   onRequestOrganizationAccess,
 }: HomeViewProps) {
+  const hasCampaign = Boolean(campaign.id);
+  const sealIssued = campaign.seal.state === 'ISSUED';
   const percentRaised =
     campaign.goalCop > 0 ? Math.round((campaign.raisedCop / campaign.goalCop) * 100) : 0;
   const shortTitle = campaign.title.split(' — ')[0] || campaign.title;
+  const campaignSubtitle = [campaign.location, campaign.organizationName]
+    .filter(Boolean)
+    .join(' · ');
 
   const scrollToFeatured = () => {
     if (typeof document === 'undefined') {
@@ -125,56 +130,85 @@ export function HomeView({
       </section>
 
       <section id="campaign-featured" className="mt-8 scroll-mt-24">
-        <NeuCard padding="lg">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-neu-muted">
-                Proyecto destacado
+        {hasCampaign ? (
+          <NeuCard padding="lg">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-neu-muted">
+                  Proyecto destacado
+                </p>
+                <h2 className="mt-1 font-display text-3xl font-bold tracking-tight text-neu-ink">
+                  {shortTitle}
+                </h2>
+                {campaignSubtitle ? (
+                  <p className="mt-1 text-sm text-neu-muted">{campaignSubtitle}</p>
+                ) : null}
+              </div>
+              {sealIssued ? (
+                <NeuBadge tone="success" icon={<ShieldCheck className="h-3.5 w-3.5" />}>
+                  Sello Renova Verificado ✓
+                </NeuBadge>
+              ) : (
+                <NeuBadge tone="warning">
+                  {campaign.seal.state === 'PENDING' ? 'Sello en verificación' : 'Sello pendiente'}
+                </NeuBadge>
+              )}
+            </div>
+
+            <div className="mt-7 flex flex-wrap items-end justify-between gap-3">
+              <p className="font-display text-3xl font-bold tabular-nums tracking-tight text-neu-ink md:text-4xl">
+                {formatCop(campaign.raisedCop)} COP{' '}
+                <span className="font-sans text-base font-medium text-neu-muted">recaudados</span>
               </p>
-              <h2 className="mt-1 font-display text-3xl font-bold tracking-tight text-neu-ink">
-                {shortTitle}
-              </h2>
-              <p className="mt-1 text-sm text-neu-muted">
-                Puerto Colombia, Atlántico · Colectivo infantil de danza y reciclaje
+              <p className="text-sm font-medium tabular-nums text-neu-muted">
+                Meta {formatCop(campaign.goalCop)} COP ({formatUsdc(campaign.goalUsdc)})
               </p>
             </div>
-            <NeuBadge tone="success" icon={<ShieldCheck className="h-3.5 w-3.5" />}>
-              Sello Renova Verificado ✓
-            </NeuBadge>
-          </div>
 
-          <div className="mt-7 flex flex-wrap items-end justify-between gap-3">
-            <p className="font-display text-3xl font-bold tabular-nums tracking-tight text-neu-ink md:text-4xl">
-              {formatCop(campaign.raisedCop)} COP{' '}
-              <span className="font-sans text-base font-medium text-neu-muted">recaudados</span>
+            <NeuProgress
+              value={campaign.raisedCop}
+              max={campaign.goalCop}
+              label={`${percentRaised}% recaudado`}
+              valueLabel={`${usdcNumber(campaign.raisedUsdc)} / ${formatUsdc(campaign.goalUsdc)}`}
+              className="mt-3"
+            />
+
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <NeuButton
+                variant="primary"
+                size="lg"
+                leadingIcon={<Heart className="h-4 w-4" />}
+                onClick={onDonate}
+              >
+                Donar ahora
+              </NeuButton>
+              <NeuButton variant="secondary" size="lg" onClick={onOpenCampaign}>
+                Ver hitos de pago
+              </NeuButton>
+            </div>
+          </NeuCard>
+        ) : (
+          <NeuCard padding="lg">
+            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-neu-muted">
+              Proyectos publicados
             </p>
-            <p className="text-sm font-medium tabular-nums text-neu-muted">
-              Meta {formatCop(campaign.goalCop)} COP ({formatUsdc(campaign.goalUsdc)})
+            <h2 className="mt-1 font-display text-2xl font-bold tracking-tight text-neu-ink">
+              Aún no hay campañas activas publicadas
+            </h2>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-neu-muted">
+              Cuando una organización del Programa Renova publique su campaña con hitos
+              verificables aparecerá aquí.
             </p>
-          </div>
-
-          <NeuProgress
-            value={campaign.raisedCop}
-            max={campaign.goalCop}
-            label={`${percentRaised}% recaudado`}
-            valueLabel={`${usdcNumber(campaign.raisedUsdc)} / ${formatUsdc(campaign.goalUsdc)}`}
-            className="mt-3"
-          />
-
-          <div className="mt-6 flex flex-wrap items-center gap-3">
-            <NeuButton
-              variant="primary"
-              size="lg"
-              leadingIcon={<Heart className="h-4 w-4" />}
-              onClick={onDonate}
-            >
-              Donar ahora
-            </NeuButton>
-            <NeuButton variant="secondary" size="lg" onClick={onOpenCampaign}>
-              Ver hitos de pago
-            </NeuButton>
-          </div>
-        </NeuCard>
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <NeuButton variant="primary" size="lg" onClick={onRequestOrganizationAccess}>
+                Postular organización
+              </NeuButton>
+              <NeuButton variant="secondary" size="lg" onClick={onOpenTransparency}>
+                Ver tablero público
+              </NeuButton>
+            </div>
+          </NeuCard>
+        )}
       </section>
 
       <section aria-label="Resumen de transparencia" className="mt-6">

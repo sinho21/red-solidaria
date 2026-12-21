@@ -19,7 +19,6 @@ import type {
   TransparencySummary,
   WalletConnection,
 } from '../../domain';
-import { SEED_TRAINING_MODULES } from '../../domain/mockData';
 import {
   ai as aiFacade,
   auth as authFacade,
@@ -314,12 +313,6 @@ const EMPTY_EVIDENCE: MilestoneEvidence = {
   uploadedAt: '',
 };
 
-const DEFAULT_TRAINING_MODULES: TrainingModule[] = SEED_TRAINING_MODULES.map((module) => ({
-  ...module,
-  status: 'PENDING' as const,
-  completedAt: undefined,
-}));
-
 function roundUsdc(amount: number): number {
   return Math.round((Number.isFinite(amount) ? amount : 0) * 100) / 100;
 }
@@ -451,9 +444,12 @@ function resolvePrivateDataAccess(): {
   organizations: boolean;
   training: boolean;
 } {
-  if (!isSupabaseConfigured) {
-    // Mock repository: private data lives in memory, there is no RLS.
+  if (isDemoMode) {
+    // Demo mode uses InMemoryDataRepository: private data lives in memory, no RLS.
     return { donations: true, evidences: true, organizations: true, training: true };
+  }
+  if (!isSupabaseConfigured) {
+    return { donations: false, evidences: false, organizations: false, training: false };
   }
   const role = storeState.realSession?.profile.role ?? null;
   const isPrivileged = role === 'organizacion' || role === 'fundacion_admin';
@@ -491,6 +487,25 @@ export async function refreshAppData(): Promise<void> {
   inflightRefresh = (async () => {
     setStoreState({ loading: true });
     try {
+      if (!isDemoMode && !isSupabaseConfigured) {
+        setStoreState({
+          campaigns: [],
+          transparency: null,
+          organizations: [],
+          trainingModules: [],
+          trainingOrganizationId: '',
+          evidences: [],
+          donationsAdmin: [],
+          escrowAudit: [],
+          seal: null,
+          sealOrganizationId: '',
+          loading: false,
+          error:
+            'Supabase no está configurado. Define VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY para usar el modo real.',
+        });
+        return;
+      }
+
       // Private blocks are resolved up front from the session snapshot so the
       // public boot path never touches private tables.
       const privateAccess = resolvePrivateDataAccess();
@@ -532,18 +547,19 @@ export async function refreshAppData(): Promise<void> {
             };
 
       const campaigns = dashboard.campaigns;
+      const realRole = storeState.realSession?.profile.role ?? null;
       const organizationId =
         storeState.realSession?.profile.organizationId ||
-        campaigns[0]?.organizationId ||
-        organizations[0]?.id ||
-        '';
+        (!isDemoMode && realRole === 'organizacion'
+          ? ''
+          : campaigns[0]?.organizationId || organizations[0]?.id || '');
 
       let trainingModules: TrainingModule[] = [];
       let seal: SealStatus | null = null;
-      if (organizationId && privateAccess.training) {
+      if (privateAccess.training && (organizationId || !isDemoMode)) {
         const [modulesResult, sealResult] = await Promise.allSettled([
           dataFacade.getTrainingModules(organizationId),
-          dataFacade.getSeal(organizationId),
+          organizationId ? dataFacade.getSeal(organizationId) : Promise.resolve(null),
         ]);
         trainingModules = modulesResult.status === 'fulfilled' ? modulesResult.value : [];
         seal = sealResult.status === 'fulfilled' ? sealResult.value : null;
@@ -667,6 +683,9 @@ export function useAppData(): UseAppDataResult {
   const clearError = useCallback(() => setStoreState({ error: null }), []);
 
   const login = useCallback((role: PrivateAccessRole, email?: string) => {
+    if (!isDemoMode) {
+      return;
+    }
     setStoreState({
       demoSession: {
         role,
@@ -731,7 +750,7 @@ export function useAppData(): UseAppDataResult {
 
   const auth = useMemo<AppAuthData>(
     () => ({
-      isSimulated: isDemoMode || !isSupabaseConfigured,
+      isSimulated: isDemoMode,
       session,
       realSession: snapshot.realSession,
       accessRole: session?.role ?? 'publico',
@@ -775,10 +794,11 @@ export function useAppData(): UseAppDataResult {
       Campaign
     >;
     const sessionOrgId = snapshot.realSession?.profile.organizationId;
+    const isRealOrgUser =
+      !isDemoMode && snapshot.realSession?.profile.role === 'organizacion';
     const activeCampaign =
       (sessionOrgId ? items.find((item) => item.organizationId === sessionOrgId) : undefined) ??
-      items[0] ??
-      EMPTY_CAMPAIGN;
+      (isRealOrgUser ? EMPTY_CAMPAIGN : items[0] ?? EMPTY_CAMPAIGN);
     return {
       isSimulated: serviceIsSimulated,
       items,
@@ -812,10 +832,7 @@ export function useAppData(): UseAppDataResult {
   );
 
   const training = useMemo<AppTrainingData>(() => {
-    const modules =
-      snapshot.trainingModules.length > 0
-        ? snapshot.trainingModules
-        : DEFAULT_TRAINING_MODULES.map((module) => ({ ...module }));
+    const modules = snapshot.trainingModules;
     const completedCount = modules.filter((module) => module.status === 'COMPLETED').length;
     return {
       isSimulated: serviceIsSimulated,
@@ -1078,16 +1095,17 @@ export function useAppData(): UseAppDataResult {
     async (input: ReleaseMilestoneInput): Promise<ReleaseMilestoneResult> => {
       try {
         const campaign = storeState.campaigns.find((item) => item.id === input.campaignId);
-        const demoCampaign = campaign
-          ? {
-              totalAmountUsdc: campaign.goalUsdc,
-              milestones: campaign.milestones.map((item) => ({
-                milestoneId: item.id,
-                amountUsdc: item.amountUsdc,
-                status: item.status,
-              })),
-            }
-          : undefined;
+        const demoCampaign =
+          isDemoMode && campaign
+            ? {
+                totalAmountUsdc: campaign.goalUsdc,
+                milestones: campaign.milestones.map((item) => ({
+                  milestoneId: item.id,
+                  amountUsdc: item.amountUsdc,
+                  status: item.status,
+                })),
+              }
+            : undefined;
         const inputWithDemoContext = {
           ...input,
           ...(demoCampaign ? { demoCampaign } : {}),
@@ -1119,7 +1137,7 @@ export function useAppData(): UseAppDataResult {
       releasedMilestones.reduce((total, milestone) => total + milestone.amountUsdc, 0),
     );
     return {
-      escrowId: activeCampaign.id ? `escrow-${activeCampaign.id}` : 'escrow',
+      escrowId: activeCampaign.id ? `escrow-${activeCampaign.id}` : '',
       campaignId: activeCampaign.id,
       fundedUsdc,
       releasedUsdc,
@@ -1139,7 +1157,10 @@ export function useAppData(): UseAppDataResult {
       getEscrow: async (campaignId: string) => {
         const snapshotResult = await escrowFacade.getEscrow(campaignId);
         if (!snapshotResult) {
-          return campaignId === escrowSnapshot.campaignId ? escrowSnapshot : null;
+          if (isDemoMode && campaignId === escrowSnapshot.campaignId) {
+            return escrowSnapshot;
+          }
+          return null;
         }
         return {
           escrowId: snapshotResult.escrowId,

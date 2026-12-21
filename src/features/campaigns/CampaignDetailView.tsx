@@ -24,21 +24,6 @@ export interface CampaignDetailViewProps {
 
 const QUICK_AMOUNTS_USDC = [10, 25, 50, 100];
 
-const MILESTONE_COPY = [
-  {
-    heading: 'Tambores artesanales',
-    description: '6 tambores artesanales con lutier local.',
-  },
-  {
-    heading: 'Cabina de sonido y micrófonos',
-    description: 'Cabina recargable con 2 micrófonos para ensayos al aire libre.',
-  },
-  {
-    heading: 'Vestuario reciclado y clausura',
-    description: 'Vestuario reciclado y clausura comunitaria.',
-  },
-];
-
 function usdcNumber(amount: number): string {
   return formatUsdc(amount).replace(/\s*USDC$/i, '');
 }
@@ -55,10 +40,36 @@ export function CampaignDetailView({
   getExplorerUrl,
 }: CampaignDetailViewProps) {
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const hasCampaign = Boolean(campaign.id);
+  const sealIssued = campaign.seal.state === 'ISSUED';
   const milestones = [...campaign.milestones].sort((a, b) => a.order - b.order);
   const percentRaised =
     campaign.goalCop > 0 ? Math.round((campaign.raisedCop / campaign.goalCop) * 100) : 0;
   const shortTitle = campaign.title.split(' — ')[0] || campaign.title;
+
+  if (!hasCampaign) {
+    return (
+      <div className="mx-auto w-full max-w-[1180px] px-5 py-8 md:py-12">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex cursor-pointer items-center gap-2 rounded-[4px] border-0 bg-transparent px-1 py-1 text-sm font-semibold text-neu-muted transition-colors hover:text-neu-ink"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Volver
+        </button>
+        <NeuCard padding="lg" className="mt-5">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-neu-ink">
+            No hay campañas publicadas todavía
+          </h1>
+          <p className="mt-2 max-w-xl text-sm leading-6 text-neu-muted">
+            Cuando una organización registre y publique una campaña con hitos verificables,
+            podrás consultar su detalle y apoyar desde aquí.
+          </p>
+        </NeuCard>
+      </div>
+    );
+  }
 
   const handleShare = async () => {
     const url = typeof window !== 'undefined' ? window.location.href : '';
@@ -90,15 +101,23 @@ export function CampaignDetailView({
                 <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-neu-ink md:text-4xl">
                   {shortTitle}
                 </h1>
-                <p className="mt-1 text-sm text-neu-muted">Puerto Colombia, Atlántico</p>
+                {campaign.location ? (
+                  <p className="mt-1 text-sm text-neu-muted">{campaign.location}</p>
+                ) : null}
               </div>
-              <NeuBadge tone="success" icon={<ShieldCheck className="h-3.5 w-3.5" />}>
-                Sello Renova ✓
-              </NeuBadge>
+              {sealIssued ? (
+                <NeuBadge tone="success" icon={<ShieldCheck className="h-3.5 w-3.5" />}>
+                  Sello Renova ✓
+                </NeuBadge>
+              ) : (
+                <NeuBadge tone="warning">
+                  {campaign.seal.state === 'PENDING' ? 'Sello en verificación' : 'Sello pendiente'}
+                </NeuBadge>
+              )}
             </div>
             <p className="mt-5 text-base leading-7 text-neu-ink">
-              32 niñas y niños del Atlántico transforman residuos aprovechables en vestuario e
-              instrumentos tradicionales.
+              {campaign.summary ||
+                'Proyecto comunitario financiado por hitos verificables.'}
             </p>
           </NeuCard>
 
@@ -120,11 +139,9 @@ export function CampaignDetailView({
                 </NeuCard>
               ) : null}
 
-              {milestones.map((milestone, index) => {
-                const copy = MILESTONE_COPY[index] ?? {
-                  heading: milestone.deliverable,
-                  description: milestone.deliverable,
-                };
+              {milestones.map((milestone) => {
+                const heading = milestone.title || `Hito ${milestone.order}`;
+                const description = milestone.deliverable;
                 const txHash = milestone.txHash
                   ? normalizeStellarTxHash(milestone.txHash)
                   : null;
@@ -138,11 +155,13 @@ export function CampaignDetailView({
                           Hito {milestone.order}
                         </p>
                         <h3 className="mt-1 font-display text-lg font-bold tracking-tight text-neu-ink">
-                          {copy.heading}
+                          {heading}
                         </h3>
-                        <p className="mt-1 text-sm leading-6 text-neu-muted">
-                          {copy.description}
-                        </p>
+                        {description ? (
+                          <p className="mt-1 text-sm leading-6 text-neu-muted">
+                            {description}
+                          </p>
+                        ) : null}
                       </div>
                       <p className="shrink-0 font-display text-lg font-bold tabular-nums tracking-tight text-neu-ink">
                         {milestoneAmountLabel(milestone.amountCop, milestone.amountUsdc)}

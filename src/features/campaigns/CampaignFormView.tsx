@@ -144,7 +144,7 @@ export function CampaignFormView({ mode = 'edit', onDone }: CampaignFormViewProp
         organizationId,
         title,
         summary: summaryText,
-        location: campaign.location || 'Atlántico, Colombia',
+        location: campaign.location || '',
         goalCop,
         goalUsdc,
         status,
@@ -207,7 +207,7 @@ export function CampaignFormView({ mode = 'edit', onDone }: CampaignFormViewProp
                   setTitle(event.target.value);
                   setFeedback(null);
                 }}
-                placeholder="Ej. Tambores y sonido"
+                placeholder="Ej. Huerta comunitaria solar"
                 className="w-full rounded-[4px] border border-neu-outline bg-neu-surface px-3 py-2.5 text-sm text-neu-ink placeholder:text-neu-muted/70"
               />
             </label>
@@ -335,7 +335,7 @@ export function CampaignFormView({ mode = 'edit', onDone }: CampaignFormViewProp
                         onChange={(event) =>
                           updateMilestone(milestone.key, { title: event.target.value })
                         }
-                        placeholder="Ej. Tambores artesanales"
+                        placeholder="Ej. Compra de materiales e insumos"
                         className="w-full rounded-[4px] border border-neu-outline bg-neu-surface px-3 py-2 text-sm text-neu-ink placeholder:text-neu-muted/70"
                       />
                     </label>
