@@ -6,7 +6,63 @@ El problema real que resuelve: una organización comunitaria que quiere ejecutar
 
 **Propuesta de valor sobre Stellar Testnet:** la organización se fortalece y recibe un **Sello Renova** anónimo y verificable; publica una campaña dividida en hitos; el donante aporta **USDC** a un **escrow por hitos** gestionado con **Trustless Work** y su **Wallet Varial**; cada hito se libera solo cuando existe evidencia privada revisada y aprobada; y cualquier persona puede auditar el estado de los fondos y los hashes de transacción. Todo lo técnico que viaja a la cadena son UUIDs, montos, estados y hashes **SHA-256**; los documentos, evidencias y perfiles viven fuera de cadena en **Supabase** con RLS y almacenamiento privado.
 
-> **Estado actual:** la interfaz funciona por defecto en **modo demostración/simulación** (sin credenciales externas). La capa de servicios para Supabase, Stellar/Trustless Work, hashing, IA y tasa de cambio está implementada y lista para conectarse; el detalle honesto de qué está en vivo y qué es simulado está en la sección [Estado real de integraciones](#7-estado-real-de-integraciones-y-modo-de-uso-transparente).
+> **Estado actual:** la aplicación separa estrictamente **modo demo** (`VITE_DEMO_MODE=true`, por defecto, sin credenciales) y **modo real** (`VITE_DEMO_MODE=false`, exclusivamente Supabase/Stellar sin fallback a datos de ejemplo). Revisa el detalle honesto en [Estado de entrega para el jurado](#estado-de-entrega-para-el-jurado).
+
+---
+
+## Estado de entrega para el jurado
+
+### Qué alcanzamos (hecho y funcional)
+
+**Interfaz web (verificada en compilación y ejecución local):**
+- **Tres roles separados en shells independientes:** Donante / Público (`PublicShell`), Organización (`OrgShell`) y Administración / Fundación (`AdminShell`), sin mezclar acciones privilegiadas en vistas públicas u organizacionales.
+- **Recorrido completo de 5 etapas:** Fortalecimiento (3 módulos Renova), Habilitación con **Sello Renova**, Campañas por hitos (crear/editar), Donación protegida (escrow + certificado imprimible off-chain) y Transparencia pública con **exportación CSV**.
+- **Separación estricta demo vs. real:**
+  - `VITE_DEMO_MODE=true` usa siempre `InMemoryDataRepository` y sesión simulada (`auth.isSimulated = true`), aunque existan claves `VITE_SUPABASE_*` en `.env`.
+  - `VITE_DEMO_MODE=false` usa exclusivamente Supabase/Stellar sin fallback a datos semilla; muestra estados vacíos limpios en español y errores tipados si faltan credenciales o sesión.
+- **Diseño Web Sostenible (2026) y accesibilidad:** estilo plano de alto contraste, **modo claro / oscuro OLED** persistido, navegación por teclado (`:focus-visible`, `Escape`, atributos ARIA), `prefers-reduced-motion` y cifras `tabular-nums` en COP/USDC.
+- **Privacidad y criptografía local en navegador:** cálculo **real de SHA-256** mediante Web Crypto API (`crypto.subtle`) en formato hexadecimal de 64 caracteres sin prefijo `0x`. La regla **cero PII en blockchain** se aplica en todos los payloads.
+- **Estados de simulación explícitos:** píldora visible `Modo simulación Testnet` y flags `isSimulated` propagados desde los servicios hasta la UI.
+
+**Servicios y base de datos implementados en el repositorio:**
+- **Supabase (`supabase/migrations/0001` → `0005` + `supabase/cleanup_seed.sql`):** esquema relacional, enums, RLS en todas las tablas, bucket privado `evidences` (10 MB; PDF/JPEG/PNG/WEBP), vistas públicas sin PII (`v_campaign_totals`, `v_transparency_summary`, `v_public_donation_certificates`), RPCs protegidas por rol (`issue_renova_seal`, `set_milestone_status`, `certify_donation`, `approve_donation_kyc`, `issue_donation_certificate`, `verify_donation_certificate`, `complete_signup_profile`), trigger de registro para `donor`/`organization` y script manual `cleanup_seed.sql` fuera de `migrations/` que limpia datos semilla conservando `training_modules`.
+- **Fachada desacoplada (`src/services/index.ts`):** `useAppData` ya consume `data`, `auth`, `wallet`, `escrow`, `seal`, `ai`, `hash` y `fx`.
+- **Adaptadores Stellar (`src/services/stellar/`):** detección de wallet con importación dinámica de `@stellar/varial-sdk` y fallback a extensiones inyectadas (`wallet.ts`), adaptador REST multi-release de **Trustless Work** con persistencia/rehidratación local del escrow demo (`escrow.ts`), emisor de **Sello Renova** vía `manageData` + `MEMO_HASH` en Horizon (`seal.ts`, `sealSubmitter.ts`) y utilidades SHA-256 (`hash.ts`).
+- **Adaptadores de IA y FX (`src/services/ai/`):** pre-revisión de evidencias, borrador de campaña y tasa `USDC/COP` con soporte de endpoint externo y respaldo local explícito.
+
+> **Qué corre en vivo hoy vs. simulado:** el hash **SHA-256** en navegador y el cambio de tema/exportación CSV corren siempre en real; la capa Supabase (Auth, Postgres, Storage, RLS) opera en vivo al activar `VITE_DEMO_MODE=false` con migraciones aplicadas; la wallet, el escrow de Trustless Work, la emisión on-chain del Sello Renova, la IA y la tasa FX corren con **respaldo simulado explícito** salvo que se configuren sus credenciales/extensión y `VITE_DEMO_MODE=false`.
+
+### Qué quedó pendiente / no se alcanzó
+
+- **Prueba end-to-end en Stellar Testnet en vivo:** no se completó ni verificó al cierre una transacción real de despliegue/fondeo/liberación en **Trustless Work** ni una firma real de **Sello Renova** con extensión **Wallet Varial** conectada en Testnet.
+- **Verificación en producción de Supabase Auth/RLS:** las migraciones `0001`–`0005` y las políticas RLS están escritas en SQL y cableadas en el repositorio, pero falta validar el flujo completo en un entorno desplegado de producción con usuarios reales de los 3 roles.
+- **Backend de IA externa (`VITE_AI_REVIEW_ENDPOINT`):** no se desplegó ni conectó un servicio de IA en vivo; funciona con el respaldo simulado local.
+- **Tasa FX en vivo (`VITE_FX_RATE_ENDPOINT`):** no se conectó un proveedor externo de tasa de cambio; opera con la tasa fija configurable (`VITE_USDC_TO_COP_RATE`, por defecto `4000`).
+- **Tests automatizados y linter:** `package.json` no incluye suite de pruebas (`npm test`) ni configuración de ESLint (`npm run lint`); la verificación actual se realiza con `npm run typecheck && npm run build`.
+- **Archivo `LICENSE`:** el repositorio no define todavía una licencia explícita.
+
+### Cómo probarlo rápido
+
+**Opción A — Prueba inmediata sin credenciales (modo demo):**
+```bash
+npm install
+cp .env.example .env   # deja VITE_DEMO_MODE=true
+npm run dev
+```
+
+**Opción B — Conectado a Supabase / Stellar (modo real):**
+```bash
+npm install
+cp .env.example .env
+# Configura VITE_DEMO_MODE=false, VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY
+# (y opcionalmente Trustless Work / Horizon / FX / IA) y aplica supabase/migrations/0001..0005
+npm run dev
+```
+
+**Recorrido rápido de los 3 roles (en modo demo):**
+1. **Donante / Público:** abre Inicio, entra al detalle de campaña, prueba **Donar** (10/25/50/100 USDC, wallet simulada y certificado imprimible) y revisa **Transparencia** (exportación CSV).
+2. **Organización:** pulsa **Acceder**, elige **Organización** (credenciales demo precargadas) y recorre Fortalecimiento (3 módulos), Sello Renova, Mis campañas, Evidencias (cálculo SHA-256 local real) y Tablero financiero.
+3. **Administración:** cierra sesión, pulsa **Acceder**, elige **Administración** y recorre Cola de pendientes, Organizaciones y Sellos, Campañas, Revisión de evidencias, Donantes/KYC y Escrows y auditoría.
 
 ---
 
@@ -43,13 +99,12 @@ La app separa la experiencia en tres shells independientes que **no mezclan acci
 
 ### Acceso y cambio de rol en la aplicación actual
 
-Verificado en `src/App.tsx`, `src/components/shells/PublicShell.tsx` y `src/features/auth/LoginPopover.tsx`:
+Verificado en `src/App.tsx`, `src/components/shells/PublicShell.tsx`, `src/features/auth/LoginPopover.tsx` y `src/services/index.ts`:
 
-- El acceso **no usa todavía Supabase Auth**: es un **selector de rol de demostración**. En la barra superior pública hay un botón **`Acceder`** que abre el panel *"Acceso demo"*.
-- El panel permite elegir **Público**, **Organización** o **Administración**. Al elegir Organización o Administración se rellenan automáticamente unas credenciales demo definidas en `src/features/shared/useAppData.ts` (`DEMO_CREDENTIALS`); el formulario solo valida que correo y clave no estén vacíos.
-- Al iniciar sesión, `App.tsx` cambia el shell: `organizacion` monta `OrgShell` y `fundacion_admin` monta `AdminShell` (con las vistas y navegación propias de cada rol). **`Cerrar sesión`** vuelve siempre a la vista pública (`PublicShell`) y limpia el estado de navegación.
-- El cambio entre roles privados se hace cerrando sesión y volviendo a entrar con el otro rol desde `Acceder`. El panel lo indica explícitamente en la interfaz: *"Acceso demo — listo para conectar Supabase Auth"*.
-- La wallet se conecta desde el botón **`Conectar Wallet`** de la barra pública; en modo demo devuelve una dirección simulada de Testnet.
+- **Modo demo (`VITE_DEMO_MODE=true`, por defecto):** el botón **`Acceder`** abre un selector de rol de demostración (**Público**, **Organización** o **Administración**) con credenciales demo precargadas en `src/features/shared/useAppData.ts` (`DEMO_CREDENTIALS`). No llama a Supabase Auth real (`auth.isSimulated = true`).
+- **Modo real (`VITE_DEMO_MODE=false`):** `LoginPopover` usa **Supabase Auth** (`signIn` y `signUp` para `donor` u `organization`). El rol y la organización provienen siempre de `public.profiles` y `organizations.owner_id` bajo RLS; `foundation_admin` nunca puede autoasignarse desde el cliente.
+- En ambos modos, `App.tsx` monta el shell según el rol (`PublicShell`, `OrgShell` o `AdminShell`) y **`Cerrar sesión`** vuelve siempre a la vista pública limpiando el estado de navegación.
+- La wallet se conecta desde el botón **`Conectar Wallet`** de la barra pública; en modo demo devuelve una dirección simulada de Testnet y en modo real intenta conectar mediante `@stellar/varial-sdk` o proveedores inyectados.
 
 > Nota técnica: `src/domain/types.ts` define los roles de dominio `donante`, `organizacion` y `fundacion_admin`; `LoginPopover` los mapea a las etiquetas **Público**, **Organización** y **Administración**.
 
@@ -90,7 +145,7 @@ Reglas aplicadas en código:
 
 ### Bucket privado `evidences` y políticas RLS
 
-Lo que existe realmente en `supabase/migrations/0001_initial_schema.sql` y `0004_align_seed_and_backend_gaps.sql`:
+Lo que existe realmente en `supabase/migrations/0001_initial_schema.sql`, `0004_align_seed_and_backend_gaps.sql` y `0005_signup_profiles_and_org_rls.sql`:
 
 - Bucket **`evidences`** creado como **privado** (`public = false`), límite de **10 MB** (`10485760` bytes) y tipos permitidos: `application/pdf`, `image/jpeg`, `image/png`, `image/webp`.
 - Convención de ruta: `evidences/{campaign_id}/{milestone_id}/{filename}`.
@@ -98,7 +153,7 @@ Lo que existe realmente en `supabase/migrations/0001_initial_schema.sql` y `0004
 - RLS habilitado en todas las tablas públicas (`organizations`, `profiles`, `training_modules`, `organization_training`, `campaigns`, `milestones`, `donations`, `milestone_evidences`, `donation_certificates`).
 - Lectura pública restringida a vistas sin PII: `v_campaign_totals`, `v_transparency_summary` y `v_public_donation_certificates` (con `grant select` a `anon` y `authenticated`).
 - La tabla `milestone_evidences` es privada (solo organización dueña y admin); `donations` solo es legible por su dueño o admin; la escritura de KYC/estados está delegada a RPCs con verificación de rol (`approve_donation_kyc`, `issue_donation_certificate`, `verify_donation_certificate`, `set_milestone_status`).
-- Migraciones `0001` → `0004` **idempotentes** y seguras de re-ejecutar.
+- Migraciones `0001` → `0005` **idempotentes** y seguras de re-ejecutar. La migración `0005` agrega el trigger `handle_new_user()` y la RPC `complete_signup_profile()` para el registro de donantes y organizaciones (impidiendo autoasignar `foundation_admin`). Además, `supabase/cleanup_seed.sql` (fuera de `migrations/`) permite limpiar únicamente datos semilla conservando `training_modules` y datos reales.
 
 ### Hash local SHA-256 con Web Crypto API
 
@@ -125,9 +180,9 @@ Vistas (src/features/*)  →  Hook adaptador (src/features/shared/useAppData.ts)
 Detalles reales encontrados en el código:
 
 - **`src/services/index.ts`** es la única fachada que conocen los adaptadores: expone `data` (campañas, hitos, capacitación, evidencias, donaciones, KYC, certificados, organizaciones, auditoría de escrows, transparencia, sello), `auth`, `wallet`, `escrow` (alias `donate`), `seal`, `ai`, `hash` y `fx`. Ninguna vista importa `@supabase/supabase-js`, SDKs de Stellar ni `src/domain/mockData.ts` directamente.
-- El repositorio se elige en tiempo de carga: si `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` están configuradas se usa `SupabaseDataRepository`; si no, `InMemoryDataRepository`.
-- Los flags se calculan una sola vez: `isDemoMode` (true salvo `VITE_DEMO_MODE=false`), `isSupabaseConfigured`, y `isSimulated = repository.isSimulated || isDemoMode || escrowService.isSimulated()`.
-- El hook **`useAppData`** (alias exportado `useRedSolidaria`) es hoy el adaptador que consume `App.tsx`: entrega un objeto tipado completo con `isSimulated: true` en cada dominio, datos de demostración en memoria, hash SHA-256 real con Web Crypto y estado de wallet simulado. Los adaptadores de servicios reales están implementados y verificados por tipos, pero **aún no están cableados a las vistas**.
+- El repositorio se elige estrictamente por `VITE_DEMO_MODE`: cuando es `true` (o vacío), siempre se usa `InMemoryDataRepository` (incluso si existen claves `VITE_SUPABASE_*`); cuando es `false`, siempre se usa `SupabaseDataRepository` sin fallback a `mockData.ts`.
+- Los flags se calculan una sola vez: `isDemoMode` (`true` salvo `VITE_DEMO_MODE=false`), `isSupabaseConfigured`, `auth.isSimulated` (igual a `isDemoMode`) y `isSimulated` (`true` en modo demo o si el servicio de escrow opera simulado).
+- El hook **`useAppData`** (alias exportado `useRedSolidaria`) ya está cableado a `src/services/index.ts` y entrega un objeto tipado con estados vacíos seguros en modo real cuando aún no hay registros o faltan credenciales.
 - **`isSimulated`** se propaga a la UI: el componente `SimulationBadge` muestra la píldora *"Modo simulación Testnet"* y el flujo de donación recibe `isSimulated` para etiquetar el estado con transparencia.
 - La resiliencia es explícita: si falta una variable de entorno, un endpoint o la extensión de wallet, los adaptadores resuelven a un respaldo simulado (cuando el modo demo está activo) o lanzan errores tipados (`WalletUnavailableError`, `EscrowConfigurationError`, `SealValidationError`) sin romper el arranque de la app.
 
@@ -140,7 +195,7 @@ Detalles reales encontrados en el código:
 | Build | Vite `^8.4.4`, `@vitejs/plugin-react` `^6.3.1` |
 | Estilos | Tailwind CSS `^4.3.5` con `@tailwindcss/vite` `^4.3.5` |
 | Datos/Auth | `@supabase/supabase-js` `^2.120.1` |
-| Red | Stellar Testnet (Horizon y Trustless Work vía REST), Wallet Varial/Freighter inyectada en el navegador |
+| Red | `@stellar/varial-sdk` `^7.0.0`, Stellar Testnet (Horizon y Trustless Work vía REST), Wallet Varial/Freighter |
 
 ---
 
@@ -163,11 +218,13 @@ Sin `node_modules/`, `dist/` ni `.env` (ignorados en `.gitignore`).
 │   └── ui/                           # Referencias visuales (mockups por rol) y design system
 ├── supabase/
 │   ├── README.md                     # Guía de migraciones, verificación SQL y roles
+│   ├── cleanup_seed.sql              # Limpieza manual de registros semilla (conserva training_modules)
 │   └── migrations/
 │       ├── 0001_initial_schema.sql              # Esquema, enums, RLS, RPCs, vistas, bucket evidences
 │       ├── 0002_campaign_location.sql           # Columna campaigns.location
 │       ├── 0003_align_seed_data.sql             # Alineación de datos de demostración
-│       └── 0004_align_seed_and_backend_gaps.sql # KYC, certificados, RPCs y vistas sin PII
+│       ├── 0004_align_seed_and_backend_gaps.sql # KYC, certificados, RPCs y vistas sin PII
+│       └── 0005_signup_profiles_and_org_rls.sql # Trigger/RPC de registro y políticas de organización
 └── src/
     ├── main.tsx                      # Montaje de React y estilos globales
     ├── App.tsx                       # Enrutado por rol, tema, estado de navegación
@@ -240,8 +297,8 @@ Todas las variables reales de `.env.example`:
 
 | Variable | Obligatoria | Propósito | Comportamiento por defecto |
 | :--- | :--- | :--- | :--- |
-| `VITE_SUPABASE_URL` | No en demo · Sí en modo real con Supabase | URL del proyecto Supabase | Vacía → repositorio en memoria (`InMemoryDataRepository`) |
-| `VITE_SUPABASE_ANON_KEY` | No en demo · Sí en modo real con Supabase | Clave pública anon de Supabase | Vacía → repositorio en memoria |
+| `VITE_SUPABASE_URL` | No en demo · Sí en modo real | URL del proyecto Supabase | Ignorada en demo · Sin valor en modo real → error tipado y estados vacíos |
+| `VITE_SUPABASE_ANON_KEY` | No en demo · Sí en modo real | Clave pública anon de Supabase | Ignorada en demo · Sin valor en modo real → error tipado y estados vacíos |
 | `VITE_STELLAR_NETWORK` | No | Red de Stellar (`TESTNET` o `PUBLIC`) | `TESTNET` |
 | `VITE_STELLAR_HORIZON_URL` | No | URL de Horizon a usar por el emisor del Sello Renova | `https://horizon-testnet.stellar.org` (o `horizon.stellar.org` en PUBLIC) |
 | `VITE_TRUSTLESS_WORK_API_KEY` | No en demo · Sí para escrow real | API key de Trustless Work (nunca commitear secretos) | Vacía → escrow simulado (`isSimulated`) |
@@ -261,14 +318,13 @@ Todas las variables reales de `.env.example`:
 
 ### Modo demo/simulación vs. modo conectado a servicios reales
 
-- **Modo demo/simulación (por defecto):** no necesitas credenciales externas. Con `npm run dev` la app arranca con datos de demostración en memoria, wallet simulada, sellos/escrow simulados, hash SHA-256 real y el indicador *"Modo simulación Testnet"* visible. Funciona sin internet para los flujos de UI.
-- **Modo conectado a servicios reales:** requiere configurar Supabase (URL + anon key y migraciones aplicadas), `VITE_DEMO_MODE=false`, credenciales de Trustless Work (API key + las 5 direcciones de rol + trustline), una Wallet Varial/Freighter conectada en Testnet y, opcionalmente, endpoint de IA y/o tasa FX. Para el Sello Renova en cadena se usa la wallet conectada y Horizon.
-  - Importante: en el estado actual del repositorio, las vistas consumen `useAppData` (datos demo), por lo que **aunque configures credenciales reales la UI seguirá mostrando datos de simulación** hasta cablear `src/services/index.ts` en `App.tsx`. La capa de servicios real está lista para ese paso; revisa la sección 7.
+- **Modo demo/simulación (por defecto, `VITE_DEMO_MODE=true`):** no necesitas credenciales externas y se ignoran las variables `VITE_SUPABASE_*` aunque existan. Con `npm run dev` la app arranca con datos de demostración en memoria, auth simulada, wallet simulada, sellos/escrow simulados, hash SHA-256 real y el indicador *"Modo simulación Testnet"* visible.
+- **Modo conectado a servicios reales (`VITE_DEMO_MODE=false`):** usa exclusivamente Supabase (URL + anon key y migraciones `0001`–`0005` aplicadas), sin fallback a `mockData.ts`. Si faltan credenciales de Supabase se muestran estados vacíos y errores tipados al consultar/guardar. Para operar escrow/sello reales se requieren además credenciales de Trustless Work (API key + 5 direcciones de rol + trustline) y una Wallet Varial/Freighter conectada en Testnet.
 
 ### Configuración de Supabase
 
 1. Crea un proyecto en Supabase y copia `Project URL` y `anon public key` a `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`.
-2. Aplica las migraciones **en orden** (`0001` → `0004`). Todas son idempotentes. Con la CLI de Supabase:
+2. Aplica las migraciones **en orden** (`0001` → `0005`). Todas son idempotentes. Con la CLI de Supabase:
 
    ```bash
    supabase link --project-ref <project-ref>
@@ -282,9 +338,10 @@ Todas las variables reales de `.env.example`:
    psql "$DATABASE_URL" -f supabase/migrations/0002_campaign_location.sql
    psql "$DATABASE_URL" -f supabase/migrations/0003_align_seed_data.sql
    psql "$DATABASE_URL" -f supabase/migrations/0004_align_seed_and_backend_gaps.sql
+   psql "$DATABASE_URL" -f supabase/migrations/0005_signup_profiles_and_org_rls.sql
    ```
 
-   O pega cada archivo en el **SQL Editor** de Supabase en el mismo orden.
+   O pega cada archivo en el **SQL Editor** de Supabase en el mismo orden. Si deseas retirar registros semilla conservando `training_modules` y datos reales, ejecuta manualmente `supabase/cleanup_seed.sql`.
 
 3. La migración `0001` crea el **bucket privado `evidences`** (10 MB, PDF/JPEG/PNG/WEBP), habilita **RLS** en las tablas públicas, define las políticas de Storage por carpeta `{campaign_id}/{milestone_id}` y crea las vistas públicas sin PII. No crees un bucket público ni subas evidencias fuera de la convención de ruta.
 4. Enlaza usuarios de Auth a roles de la aplicación desde el SQL Editor (después del primer registro):
@@ -334,18 +391,18 @@ No existe un script de tests ni de lint en `package.json`; no se deben asumir `n
 
 El repositorio separa con honestidad lo que **ya está implementado en código** de lo que **la interfaz usa hoy**:
 
-| Flujo | Estado del adaptador | Qué usa la UI actualmente | Cuándo pasa a real |
+| Flujo | Estado actual | Modo demo (`VITE_DEMO_MODE=true`) | Modo real (`VITE_DEMO_MODE=false`) |
 | :--- | :--- | :--- | :--- |
-| Catálogo, detalle de campaña, transparencia y CSV | Datos demo en `useAppData` | Datos de demostración en memoria | Al cablear `data` de `src/services/index.ts` |
-| Acceso por rol (Organización / Administración) | `LoginPopover` demo (sin Supabase Auth) | Selector de rol + credenciales demo precargadas | Al conectar `auth` (Supabase Auth + `profiles.role`) |
-| Wallet Varial / Freighter | `stellar/wallet.ts`: detecta proveedores inyectados (`varial`, `varialWallet`, `freighter`, etc.), firma XDR y hace fallback demo si no hay extensión | Conexión simulada con dirección de Testnet | Con extensión instalada + `VITE_DEMO_MODE=false` y cableado en `App.tsx` |
-| Escrow Trustless Work (multi-release) | `stellar/escrow.ts`: `POST /deployer/multi-release`, `change-milestone-status`, `release-milestone-funds`, `/helper/send-transaction` | Escrow simulado (estado demo) | Con API key + 5 roles + trustline + wallet conectada |
-| Sello Renova en Stellar Testnet | `stellar/seal.ts` + `sealSubmitter.ts`: arma transacción con `manageData` (`renova_seal`) y `MEMO_HASH`, firma con wallet y envía a Horizon | Emisión simulada con hash demo | Con wallet conectada y `VITE_DEMO_MODE=false` |
-| Subida de evidencias y datos | `supabase/repository.ts` + `client.ts` + `auth.ts` (RLS, Storage, RPCs) | Evidencias y datos demo locales | Con Supabase configurado, migraciones aplicadas y facade cableado |
-| Hash SHA-256 de archivos | Web Crypto API local | **Real** en `useAppData.sha256File` (sin red) | Siempre activo en el navegador |
-| Pre-revisión IA y borrador de campaña | `services/ai/*` con endpoint opcional y respaldo local | Respuestas simuladas locales | Con `VITE_AI_REVIEW_ENDPOINT` configurado y cableado |
-| Tasa USDC ↔ COP en vivo | `services/ai/fxRate.ts` con endpoint opcional | Tasa fija configurable (`VITE_USDC_TO_COP_RATE`, por defecto 4000) | Con `VITE_FX_RATE_ENDPOINT` respondiendo una tasa válida |
-| Certificado de donación | Flujo imprimible en `DonationFlow` + tabla/RPCs en Supabase | Certificado demo imprimible en el navegador | Al persistir/verificar en Supabase |
+| Catálogo, detalle de campaña, transparencia y CSV | Cableado vía `useAppData` → `data` | `InMemoryDataRepository` | `SupabaseDataRepository` (sin fallback a `mockData.ts`) |
+| Acceso por rol y registro | Cableado vía `LoginPopover` → `auth` | Selector de rol demo (`auth.isSimulated = true`) | Supabase Auth + `profiles.role` (registro para `donor`/`organization`) |
+| Wallet Varial / Freighter | Cableado vía `wallet.ts` (`@stellar/varial-sdk` + proveedores inyectados) | Dirección simulada de Testnet | Extensión real en Testnet (pendiente prueba E2E en vivo) |
+| Escrow Trustless Work (multi-release) | Cableado vía `escrow.ts` | Escrow simulado persistido localmente | REST Trustless Work con API key + 5 roles + trustline + wallet (pendiente prueba E2E en vivo) |
+| Sello Renova en Stellar Testnet | Cableado vía `seal.ts` + `sealSubmitter.ts` | Emisión simulada con hash demo | `manageData` + `MEMO_HASH` en Horizon con wallet (pendiente prueba E2E en vivo) |
+| Subida de evidencias y datos | Cableado vía `supabase/repository.ts` | Simulación local en memoria | Bucket privado `evidences` + RLS + RPCs |
+| Hash SHA-256 de archivos | Web Crypto API local | **Real** (sin red, sin prefijo `0x`) | **Real** (sin red, sin prefijo `0x`) |
+| Pre-revisión IA y borrador de campaña | `services/ai/*` con endpoint opcional | Respuesta simulada local | `VITE_AI_REVIEW_ENDPOINT` (sin endpoint desplegado aún; respaldo local) |
+| Tasa USDC ↔ COP | `services/ai/fxRate.ts` con endpoint opcional | Tasa fija (`4000` por defecto) | `VITE_FX_RATE_ENDPOINT` (sin endpoint conectado aún; usa tasa de respaldo) |
+| Certificado de donación | Flujo imprimible en `DonationFlow` + RPCs en Supabase | Certificado demo imprimible | Persistencia y verificación pública sin PII en Supabase |
 
 Señales de transparencia visibles en la interfaz:
 
@@ -370,7 +427,7 @@ Señales de transparencia visibles en la interfaz:
    - Si la wallet no expone `signTransaction`, aparecerá un error explícito: la extensión debe permitir firmar transacciones.
 
 3. **Errores de permisos o RLS en Supabase (`new row violates row-level security policy`, `permission denied`):**
-   - Asegúrate de haber aplicado las 4 migraciones en orden y de que RLS está habilitado en las tablas.
+   - Asegúrate de haber aplicado las 5 migraciones en orden y de que RLS está habilitado en las tablas.
    - El usuario debe tener sesión activa y un rol asignado en `public.profiles` (`foundation_admin` u organización con `organization_id` y `owner_id` enlazados). Revisa el bloque SQL de "Roles y acceso" en `supabase/README.md`.
    - Las evidencias solo se pueden subir si el primer segmento de la ruta es el UUID de una campaña que la organización posee (`evidences/{campaign_id}/{milestone_id}/{filename}`), el archivo pesa ≤ 10 MB y su MIME es PDF, JPEG, PNG o WEBP.
    - La lectura pública solo funciona a través de las vistas permitidas; no intentes leer tablas privadas con la clave anon.
