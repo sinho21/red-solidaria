@@ -31,11 +31,11 @@ function compactCop(amount: number): string {
 }
 
 function formatDateTime(iso?: string): string {
-  if (!iso) {
+  if (!iso || !iso.trim() || /^0+$/.test(iso.trim())) {
     return '—';
   }
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
+  if (Number.isNaN(date.getTime()) || date.getTime() <= 0) {
     return '—';
   }
   return new Intl.DateTimeFormat('es-CO', {
@@ -45,6 +45,39 @@ function formatDateTime(iso?: string): string {
     hour: '2-digit',
     minute: '2-digit',
   }).format(date);
+}
+
+function formatUploadedAt(iso?: string): string {
+  const formatted = formatDateTime(iso);
+  return formatted === '—' ? 'Fecha no registrada' : formatted;
+}
+
+const MIME_TYPE_BY_EXTENSION: Record<string, string> = {
+  pdf: 'application/pdf',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  txt: 'text/plain',
+  csv: 'text/csv',
+  json: 'application/json',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  zip: 'application/zip',
+};
+
+function resolveDisplayMimeType(mimeType?: string, fileName?: string): string {
+  const extension = (fileName ?? '').split(/[\\/]/).pop()?.split('.').pop()?.toLowerCase() ?? '';
+  const fromExtension = MIME_TYPE_BY_EXTENSION[extension] ?? null;
+  const normalized = (mimeType ?? '').trim().toLowerCase();
+  if (normalized && normalized !== 'application/octet-stream') {
+    return normalized;
+  }
+  return fromExtension ?? 'application/octet-stream';
 }
 
 export function AdminEvidenceReviewView({
@@ -63,7 +96,14 @@ export function AdminEvidenceReviewView({
     );
   }, [campaign.milestones, evidence.milestoneId]);
 
-  const evidenceHash = evidence.sha256Hash.replace(/^0x/i, '').toLowerCase();
+  const rawEvidenceHash =
+    typeof evidence.sha256Hash === 'string' ? evidence.sha256Hash.trim() : '';
+  const evidenceHash = rawEvidenceHash.replace(/^0x/i, '').toLowerCase();
+  const hasVerifiedHash = /^[0-9a-f]{64}$/.test(evidenceHash);
+  const hashDisplay = hasVerifiedHash ? evidenceHash : 'Pendiente de cálculo SHA-256';
+  const displayMimeType = resolveDisplayMimeType(evidence.mimeType, evidence.fileName);
+  const mimeLabel =
+    displayMimeType === 'application/octet-stream' ? 'Archivo privado' : displayMimeType;
   const [aiReview, setAiReview] = useState(evidence.aiReview ?? null);
   const [analyzing, setAnalyzing] = useState(false);
   const [observations, setObservations] = useState('');
@@ -106,6 +146,9 @@ export function AdminEvidenceReviewView({
     : null;
 
   const handleCopyHash = async () => {
+    if (!hasVerifiedHash) {
+      return;
+    }
     const ok = await copyTextToClipboard(evidenceHash);
     if (ok) {
       setCopiedHash(true);
@@ -255,7 +298,7 @@ export function AdminEvidenceReviewView({
                     {evidence.storagePath}
                   </p>
                 </div>
-                <NeuBadge tone="neutral">{evidence.mimeType || 'application/pdf'}</NeuBadge>
+                <NeuBadge tone="neutral">{mimeLabel}</NeuBadge>
               </div>
 
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -277,7 +320,7 @@ export function AdminEvidenceReviewView({
                   </p>
                   <p className="mt-0.5 text-sm text-neu-ink">12 dic 2026</p>
                   <p className="mt-0.5 text-xs text-neu-muted">
-                    Subido: {formatDateTime(evidence.uploadedAt)}
+                    Subido: {formatUploadedAt(evidence.uploadedAt)}
                   </p>
                 </div>
                 <div>
@@ -320,6 +363,7 @@ export function AdminEvidenceReviewView({
               <NeuButton
                 variant="secondary"
                 size="sm"
+                disabled={!hasVerifiedHash}
                 leadingIcon={
                   copiedHash ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />
                 }
@@ -330,16 +374,23 @@ export function AdminEvidenceReviewView({
                 {copiedHash ? 'Copiado' : 'Copiar'}
               </NeuButton>
             </div>
-            <p className="mt-3 break-all rounded-[4px] border border-neu-outline bg-neu-surface-inset p-3 font-mono text-xs leading-5 text-neu-ink">
-              {evidenceHash}
+            <p
+              className={`mt-3 break-all rounded-[4px] border border-neu-outline p-3 font-mono text-xs leading-5 ${
+                hasVerifiedHash
+                  ? 'bg-neu-surface font-semibold text-neu-ink'
+                  : 'bg-neu-surface-inset text-neu-muted'
+              }`}
+            >
+              {hashDisplay}
             </p>
             <p className="mt-2 inline-flex items-start gap-2 text-xs leading-5 text-neu-muted">
               <ShieldCheck
                 className="mt-0.5 h-4 w-4 shrink-0 text-neu-success-ink"
                 aria-hidden="true"
               />
-              Sin prefijo 0x. Este hash es la única referencia del archivo que puede viajar a
-              Stellar.
+              {hasVerifiedHash
+                ? 'Sin prefijo 0x. Este hash es la única referencia del archivo que puede viajar a Stellar.'
+                : 'La huella SHA-256 se mostrará aquí cuando esté registrada para esta evidencia.'}
             </p>
           </NeuCard>
         </div>

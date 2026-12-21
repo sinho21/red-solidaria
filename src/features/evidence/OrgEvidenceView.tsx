@@ -64,6 +64,8 @@ export function OrgEvidenceView({ initialMilestoneId }: OrgEvidenceViewProps) {
   const [fileError, setFileError] = useState<string | null>(null);
   const [copiedHash, setCopiedHash] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const hashRequestRef = useRef(0);
 
@@ -161,9 +163,28 @@ export function OrgEvidenceView({ initialMilestoneId }: OrgEvidenceViewProps) {
     }
   };
 
-  const handleSubmit = () => {
-    if (!file || !hash) return;
-    setSubmitted(true);
+  const handleSubmit = async () => {
+    if (!file || !hash || !selectedMilestone || !campaign.id || submitting) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    setSubmitted(false);
+    try {
+      await app.evidence.submitEvidence({
+        campaignId: campaign.id,
+        milestoneId: selectedMilestone.id,
+        file,
+        fileName: file.name,
+      });
+      setSubmitted(true);
+    } catch (error) {
+      setSubmitError(
+        error instanceof Error
+          ? `No se pudo enviar la evidencia: ${error.message}`
+          : 'No se pudo enviar la evidencia. Intenta de nuevo.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -455,12 +476,24 @@ export function OrgEvidenceView({ initialMilestoneId }: OrgEvidenceViewProps) {
           </p>
           <NeuButton
             variant="primary"
-            disabled={!file || !hash || hashing}
-            onClick={handleSubmit}
+            disabled={!file || !hash || hashing || submitting}
+            loading={submitting}
+            onClick={() => {
+              void handleSubmit();
+            }}
           >
             Enviar evidencia a revisión
           </NeuButton>
         </div>
+
+        {submitError ? (
+          <p
+            role="alert"
+            className="mt-3 rounded-[4px] border border-neu-error-ink bg-neu-error-soft px-3 py-2 text-sm text-neu-error-ink"
+          >
+            {submitError}
+          </p>
+        ) : null}
 
         {submitted ? (
           <div
