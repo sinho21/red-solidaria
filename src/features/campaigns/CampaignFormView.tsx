@@ -74,7 +74,12 @@ export function CampaignFormView({ mode = 'edit', onDone }: CampaignFormViewProp
         ]
       : toMilestoneDrafts(campaign.milestones),
   );
+  const [campaignId, setCampaignId] = useState<string | undefined>(
+    mode === 'edit' && campaign.id ? campaign.id : undefined,
+  );
   const [feedback, setFeedback] = useState<'draft' | 'published' | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const goalUsdc = useMemo(() => copToUsdc(goalCop, rate), [goalCop, rate]);
   const totalMilestonesCop = useMemo(
@@ -118,6 +123,51 @@ export function CampaignFormView({ mode = 'edit', onDone }: CampaignFormViewProp
     setMilestones((current) =>
       current.length > 1 ? current.filter((milestone) => milestone.key !== key) : current,
     );
+  };
+
+  const handleSave = async (status: 'DRAFT' | 'ACTIVE') => {
+    if (saving) {
+      return;
+    }
+    setSaving(true);
+    setSaveError(null);
+    setFeedback(null);
+    try {
+      const organizationId =
+        campaign.organizationId ||
+        app.seal.organizationId ||
+        app.auth.realSession?.profile.organizationId ||
+        '';
+      const existingIds = new Set(campaign.milestones.map((milestone) => milestone.id));
+      const saved = await app.campaigns.saveCampaign({
+        ...(campaignId ? { id: campaignId } : {}),
+        organizationId,
+        title,
+        summary: summaryText,
+        location: campaign.location || 'Atlántico, Colombia',
+        goalCop,
+        goalUsdc,
+        status,
+        milestones: milestones.map((milestone, index) => ({
+          ...(existingIds.has(milestone.key) ? { id: milestone.key } : {}),
+          order: index + 1,
+          title: milestone.title,
+          deliverable: milestone.deliverable,
+          amountCop: milestone.amountCop,
+          amountUsdc: copToUsdc(milestone.amountCop, rate),
+        })),
+      });
+      setCampaignId(saved.id);
+      setFeedback(status === 'ACTIVE' ? 'published' : 'draft');
+    } catch (error) {
+      setSaveError(
+        error instanceof Error
+          ? `No se pudo guardar la campaña: ${error.message}`
+          : 'No se pudo guardar la campaña. Intenta de nuevo.',
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -336,6 +386,12 @@ export function CampaignFormView({ mode = 'edit', onDone }: CampaignFormViewProp
           </NeuButton>
         </NeuCard>
 
+        {saveError ? (
+          <p role="alert" className="text-sm font-medium text-neu-error">
+            {saveError}
+          </p>
+        ) : null}
+
         {feedback ? (
           <div
             role="status"
@@ -348,8 +404,10 @@ export function CampaignFormView({ mode = 'edit', onDone }: CampaignFormViewProp
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <p className="leading-6">
               {feedback === 'published'
-                ? 'Campaña publicada en Escrow (simulación). La fundación y los donantes ya pueden verla en la vista pública.'
-                : 'Borrador guardado. Puedes volver más tarde para terminar de ajustar los hitos.'}
+                ? app.isSimulated
+                  ? 'Campaña guardada y publicada en modo simulación. La fundación y los donantes ya pueden verla en la vista pública.'
+                  : 'Campaña guardada y publicada en Supabase. La fundación y los donantes ya pueden verla.'
+                : 'Borrador guardado en Supabase. Puedes volver más tarde para terminar de ajustar los hitos.'}
             </p>
           </div>
         ) : null}
@@ -364,15 +422,22 @@ export function CampaignFormView({ mode = 'edit', onDone }: CampaignFormViewProp
             <NeuButton
               variant="secondary"
               leadingIcon={<Save className="h-4 w-4" />}
-              onClick={() => setFeedback('draft')}
+              loading={saving}
+              disabled={saving}
+              onClick={() => {
+                void handleSave('DRAFT');
+              }}
             >
               Guardar borrador
             </NeuButton>
             <NeuButton
               variant="primary"
               leadingIcon={<Send className="h-4 w-4" />}
-              disabled={!canPublish}
-              onClick={() => setFeedback('published')}
+              disabled={!canPublish || saving}
+              loading={saving}
+              onClick={() => {
+                void handleSave('ACTIVE');
+              }}
             >
               Publicar campaña en Escrow
             </NeuButton>
