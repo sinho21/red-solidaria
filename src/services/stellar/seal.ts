@@ -12,6 +12,7 @@ import { getStellarConfig, isStellarTxHash, stellarExplorerTxUrl, type StellarNe
 import { assertSha256Hex, sha256Hex } from './hash';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PLAIN_SHA256_PATTERN = /^[0-9a-f]{64}$/i;
 const ALLOWED_INPUT_KEYS = new Set(['organizationId', 'technicalHash', 'completedAt']);
 
 export type SealIssueResult = SealStatus & {
@@ -77,6 +78,13 @@ function assertTechnicalSealInput(input: IssueSealInput): void {
   }
   try {
     assertSha256Hex(input.technicalHash, 'seal.technicalHash');
+    if (
+      input.technicalHash.startsWith('0x') ||
+      input.technicalHash.startsWith('0X') ||
+      !PLAIN_SHA256_PATTERN.test(input.technicalHash)
+    ) {
+      throw new Error('seal.technicalHash must be a 64-char SHA-256 hex without 0x prefix.');
+    }
   } catch (error) {
     throw new SealValidationError(error instanceof Error ? error.message : 'Invalid seal technical hash.');
   }
@@ -91,7 +99,10 @@ function assertTechnicalSealInput(input: IssueSealInput): void {
  */
 export async function buildSealMemo(input: IssueSealInput): Promise<string> {
   assertTechnicalSealInput(input);
-  return sha256Hex(`renova-seal:v1:${input.organizationId}:${input.technicalHash}:${input.completedAt}`);
+  const memo = await sha256Hex(
+    `renova-seal:v1:${input.organizationId}:${input.technicalHash}:${input.completedAt}`,
+  );
+  return memo.replace(/^0x/i, '').toLowerCase();
 }
 
 /** Explorer link only for real Stellar transaction hashes. */
@@ -139,8 +150,16 @@ export class StellarSealService implements SealService {
       let status: SealStatus = { state: 'ISSUED', issuedAt: input.completedAt, txHash };
       let persisted = false;
       if (this.persistence) {
-        status = await this.persistence.issueRenovaSeal(input.organizationId, txHash);
-        persisted = true;
+        try {
+          status = await this.persistence.issueRenovaSeal(input.organizationId, txHash);
+          persisted = true;
+        } catch (error) {
+          throw new SealSubmissionUnavailableError(
+            `El sello se emitió en Stellar Testnet (${txHash}), pero no se pudo guardar en Supabase: ${
+              error instanceof Error ? error.message : 'error desconocido'
+            }`,
+          );
+        }
       }
       return {
         ...status,

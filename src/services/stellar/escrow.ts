@@ -38,13 +38,45 @@ function roundAmount(value: number): number {
   return Math.round(value * 1e7) / 1e7;
 }
 
-export type EscrowHandleResult = EscrowHandle & { isSimulated: boolean };
+export type EscrowHandleResult = EscrowHandle & {
+  isSimulated: boolean;
+  /** Deploy transaction hash from `/deployer/multi-release`. */
+  deployTxHash?: string;
+  /** Funding (donation) transaction hash from `/escrow/multi-release/fund-escrow`. */
+  fundTxHash?: string;
+};
 export type ReleaseMilestoneOutcome = ReleaseMilestoneResult & {
   isSimulated: boolean;
   /** Hash of the `change-milestone-status` tx that anchored the evidence SHA-256. */
   evidenceTxHash?: string;
+  /** Normalized evidence SHA-256 hex (never includes the `0x` prefix). */
+  evidenceHash?: string;
 };
 export type EscrowSnapshotResult = EscrowSnapshot & { isSimulated: boolean };
+
+export interface EscrowReferenceInput {
+  campaignId: string;
+  organizationId: string;
+  contractId: string;
+  txHash: string;
+  deployTxHash?: string;
+  fundTxHash?: string;
+}
+
+export interface EscrowMilestoneReleaseInput {
+  campaignId: string;
+  milestoneId: string;
+  contractId: string;
+  txHash: string;
+  evidenceTxHash?: string;
+  releasedAt: string;
+}
+
+/** Optional persistence port implemented by the Supabase repository. */
+export interface EscrowPersistence {
+  saveEscrowReference(input: EscrowReferenceInput): Promise<void>;
+  saveMilestoneRelease?(input: EscrowMilestoneReleaseInput): Promise<void>;
+}
 
 export interface TrustlessWorkRoles {
   approver: string;
@@ -96,6 +128,8 @@ export interface TrustlessWorkOptions {
     campaignId: string,
     milestoneId: string,
   ) => Promise<number | null> | number | null;
+  /** Persist contractId/txHash so a reload does not lose the escrow reference. */
+  persistence?: EscrowPersistence;
 }
 
 export class EscrowError extends Error {
@@ -122,9 +156,23 @@ export class EscrowApiError extends EscrowError {
   }
 }
 
+export interface DemoCampaignContext {
+  totalAmountUsdc?: number;
+  milestones?: Array<{
+    milestoneId: string;
+    amountUsdc: number;
+    status?: string;
+  }>;
+}
+
+export interface ReleaseMilestoneInputWithDemoContext extends ReleaseMilestoneInput {
+  demoCampaign?: DemoCampaignContext;
+}
+
 interface DemoRelease {
   txHash: string;
   releasedAt: string;
+  evidenceHash?: string;
 }
 
 interface DemoEscrowTrack {
@@ -136,6 +184,124 @@ interface DemoEscrowTrack {
   releasedMilestoneIds: string[];
   milestoneIndex: Map<string, number>;
   releases: Map<string, DemoRelease>;
+}
+
+interface SerializedDemoRelease {
+  txHash: string;
+  releasedAt: string;
+  evidenceHash?: string;
+}
+
+interface SerializedDemoEscrowTrack {
+  escrowId: string;
+  campaignId: string;
+  fundedUsdc: number;
+  releasedUsdc: number;
+  inCustodyUsdc: number;
+  releasedMilestoneIds: string[];
+  milestoneIndex: Array<[string, number]>;
+  releases: Array<[string, SerializedDemoRelease]>;
+}
+
+const DEMO_ESCROWS_STORAGE_KEY = 'red-solidaria:demo-escrows:v1';
+
+function demoStorage(): Storage | null {
+  try {
+    const storage = (globalThis as { localStorage?: Storage }).localStorage;
+    return storage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function serializeDemoEscrows(escrows: Map<string, DemoEscrowTrack>): SerializedDemoEscrowTrack[] {
+  return Array.from(escrows.values()).map((track) => ({
+    escrowId: track.escrowId,
+    campaignId: track.campaignId,
+    fundedUsdc: track.fundedUsdc,
+    releasedUsdc: track.releasedUsdc,
+    inCustodyUsdc: track.inCustodyUsdc,
+    releasedMilestoneIds: [...track.releasedMilestoneIds],
+    milestoneIndex: Array.from(track.milestoneIndex.entries()),
+    releases: Array.from(track.releases.entries()).map(([milestoneId, release]) => [
+      milestoneId,
+      {
+        txHash: release.txHash,
+        releasedAt: release.releasedAt,
+        ...(release.evidenceHash ? { evidenceHash: release.evidenceHash } : {}),
+      },
+    ]),
+  }));
+}
+
+function deserializeDemoEscrows(escrows: Map<string, DemoEscrowTrack>): void {
+  const storage = demoStorage();
+  if (!storage) {
+    return;
+  }
+  try {
+    const raw = storage.getItem(DEMO_ESCROWS_STORAGE_KEY);
+    if (!raw) {
+      return;
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) {
+      return;
+    }
+    for (const item of parsed) {
+      if (!isRecord(item) || typeof item.campaignId !== 'string' || !item.campaignId) {
+        continue;
+      }
+      const milestoneIndex = new Map<string, number>();
+      if (Array.isArray(item.milestoneIndex)) {
+        for (const entry of item.milestoneIndex) {
+          if (Array.isArray(entry) && typeof entry[0] === 'string') {
+            milestoneIndex.set(entry[0], toNumber(entry[1], 0));
+          }
+        }
+      }
+      const releases = new Map<string, DemoRelease>();
+      if (Array.isArray(item.releases)) {
+        for (const entry of item.releases) {
+          if (
+            Array.isArray(entry) &&
+            typeof entry[0] === 'string' &&
+            isRecord(entry[1]) &&
+            typeof entry[1].txHash === 'string' &&
+            typeof entry[1].releasedAt === 'string'
+          ) {
+            releases.set(entry[0], {
+              txHash: entry[1].txHash,
+              releasedAt: entry[1].releasedAt,
+              ...(typeof entry[1].evidenceHash === 'string'
+                ? { evidenceHash: entry[1].evidenceHash }
+                : {}),
+            });
+          }
+        }
+      }
+      const releasedMilestoneIds = Array.isArray(item.releasedMilestoneIds)
+        ? item.releasedMilestoneIds.filter((id): id is string => typeof id === 'string')
+        : [];
+      const fundedUsdc = toNumber(item.fundedUsdc, 0);
+      const releasedUsdc = toNumber(item.releasedUsdc, 0);
+      escrows.set(item.campaignId, {
+        escrowId:
+          typeof item.escrowId === 'string' && item.escrowId
+            ? item.escrowId
+            : `DEMO-ESCROW-${item.campaignId.slice(0, 8).toUpperCase()}`,
+        campaignId: item.campaignId,
+        fundedUsdc,
+        releasedUsdc,
+        inCustodyUsdc: toNumber(item.inCustodyUsdc, Math.max(fundedUsdc - releasedUsdc, 0)),
+        releasedMilestoneIds,
+        milestoneIndex,
+        releases,
+      });
+    }
+  } catch {
+    // Corrupt or unavailable storage keeps the in-memory fallback working.
+  }
 }
 
 const defaultFetch: EscrowFetch = async (url, init) => {
@@ -251,7 +417,8 @@ export class StellarEscrowService implements EscrowService {
   private readonly fetchImpl?: EscrowFetch;
   private readonly resolveContractIdOption?: TrustlessWorkOptions['resolveContractId'];
   private readonly resolveMilestoneIndexOption?: TrustlessWorkOptions['resolveMilestoneIndex'];
-  private readonly demoEscrows = new Map<string, DemoEscrowTrack>();
+  private readonly persistence?: EscrowPersistence;
+  private readonly demoEscrows: Map<string, DemoEscrowTrack>;
   private readonly contractIdsByCampaign = new Map<string, string>();
   private readonly milestoneIndexByCampaign = new Map<string, Map<string, number>>();
 
@@ -268,15 +435,61 @@ export class StellarEscrowService implements EscrowService {
     this.fetchImpl = options.fetchImpl;
     this.resolveContractIdOption = options.resolveContractId;
     this.resolveMilestoneIndexOption = options.resolveMilestoneIndex;
+    this.persistence = options.persistence;
+    this.demoEscrows = new Map<string, DemoEscrowTrack>();
+    deserializeDemoEscrows(this.demoEscrows);
   }
 
-  /** True when results are simulated (demo mode or missing API key). */
+  /** True when results are simulated (demo mode or incomplete Trustless Work config). */
   isSimulated(): boolean {
     return this.shouldSimulate();
   }
 
+  /** Human-readable explanation when the escrow falls back to simulation. */
+  getSimulationReason(): string | null {
+    if (!this.shouldSimulate()) {
+      return null;
+    }
+    if (this.demoMode) {
+      return 'Modo demo activo: el escrow de Trustless Work se mantiene en simulación.';
+    }
+    const missing = this.missingRealConfig();
+    return `Trustless Work en simulación: falta configurar ${missing.join(', ')}.`;
+  }
+
+  private hasText(value: unknown): value is string {
+    return typeof value === 'string' && value.trim().length > 0;
+  }
+
+  private missingRealConfig(): string[] {
+    const missing: string[] = [];
+    if (!this.hasText(this.apiKey)) {
+      missing.push('VITE_TRUSTLESS_WORK_API_KEY');
+    }
+    const roles = this.roles;
+    if (
+      !roles ||
+      !this.hasText(roles.approver) ||
+      !this.hasText(roles.serviceProvider) ||
+      !this.hasText(roles.platformAddress) ||
+      !this.hasText(roles.releaseSigner) ||
+      !this.hasText(roles.disputeResolver)
+    ) {
+      missing.push(
+        'roles (VITE_TRUSTLESS_WORK_APPROVER_ADDRESS, VITE_TRUSTLESS_WORK_SERVICE_PROVIDER_ADDRESS, VITE_TRUSTLESS_WORK_PLATFORM_ADDRESS, VITE_TRUSTLESS_WORK_RELEASE_SIGNER_ADDRESS, VITE_TRUSTLESS_WORK_DISPUTE_RESOLVER_ADDRESS)',
+      );
+    }
+    if (!this.trustline || !this.hasText(this.trustline.address)) {
+      missing.push('trustline (VITE_TRUSTLESS_WORK_TRUSTLINE_ADDRESS)');
+    }
+    if (!this.signer || !this.hasText(this.signer.address) || typeof this.signer.signTransaction !== 'function') {
+      missing.push('signer (connected Varial/Freighter wallet)');
+    }
+    return missing;
+  }
+
   private shouldSimulate(): boolean {
-    return this.demoMode || !this.apiKey;
+    return this.demoMode || this.missingRealConfig().length > 0;
   }
 
   async createEscrow(input: CreateEscrowInput): Promise<EscrowHandleResult> {
@@ -301,7 +514,7 @@ export class StellarEscrowService implements EscrowService {
       roles: config.roles,
       platformFee: this.platformFee,
       milestones,
-      trustline: [config.trustline],
+      trustline: config.trustline,
     });
 
     const unsignedTransaction = pickString(response, [
@@ -311,11 +524,28 @@ export class StellarEscrowService implements EscrowService {
       'xdr',
     ]);
     if (!unsignedTransaction) {
-      throw new EscrowError('Trustless Work did not return an unsigned transaction to deploy the escrow.');
+      throw new EscrowError(
+        'Trustless Work no devolvió la transacción para desplegar el escrow.',
+      );
     }
 
-    const txHash = await this.signAndSend(config.apiKey, unsignedTransaction, config.signer);
-    const escrowId = pickString(response, ['contractId', 'escrowId', 'contract_id']) ?? txHash;
+    const deployTxHash = await this.signAndSend(
+      config.apiKey,
+      unsignedTransaction,
+      config.signer,
+    );
+    const escrowId = pickString(response, [
+      'contractId',
+      'escrowId',
+      'contract_id',
+      'contractAddress',
+      'escrowContractId',
+    ]);
+    if (!escrowId) {
+      throw new EscrowError(
+        'Trustless Work desplegó la transacción pero no devolvió el contractId del escrow.',
+      );
+    }
 
     const index = new Map<string, number>();
     input.milestones.forEach((milestone, position) => {
@@ -323,14 +553,72 @@ export class StellarEscrowService implements EscrowService {
     });
     this.contractIdsByCampaign.set(input.campaignId, escrowId);
     this.milestoneIndexByCampaign.set(input.campaignId, index);
-    return { escrowId, txHash, isSimulated: false };
+
+    const fundResponse = await this.request(
+      config.apiKey,
+      'POST',
+      '/escrow/multi-release/fund-escrow',
+      {
+        contractId: escrowId,
+        amount: input.totalAmountUsdc.toString(),
+        signer: config.signer.address,
+      },
+    );
+    const fundUnsignedTransaction = pickString(fundResponse, [
+      'unsignedTransaction',
+      'unsignedXdr',
+      'unsignedTransactionXdr',
+      'xdr',
+    ]);
+    if (!fundUnsignedTransaction) {
+      throw new EscrowError(
+        'Trustless Work no devolvió la transacción para fondear el escrow.',
+      );
+    }
+    const fundTxHash = await this.signAndSend(
+      config.apiKey,
+      fundUnsignedTransaction,
+      config.signer,
+    );
+
+    await this.persistEscrowReference({
+      campaignId: input.campaignId,
+      organizationId: input.organizationId,
+      contractId: escrowId,
+      txHash: deployTxHash,
+      deployTxHash,
+      fundTxHash,
+    });
+
+    return {
+      escrowId,
+      txHash: deployTxHash,
+      isSimulated: false,
+      deployTxHash,
+      fundTxHash,
+    };
+  }
+
+  private async persistEscrowReference(input: EscrowReferenceInput): Promise<void> {
+    if (!this.persistence) {
+      return;
+    }
+    try {
+      await this.persistence.saveEscrowReference(input);
+    } catch (error) {
+      throw new EscrowError(
+        `El escrow se desplegó en Stellar Testnet (${input.contractId}), pero no se pudo guardar en Supabase: ${
+          error instanceof Error ? error.message : 'error desconocido'
+        }`,
+      );
+    }
   }
 
   async releaseMilestone(input: ReleaseMilestoneInput): Promise<ReleaseMilestoneOutcome> {
     this.validateReleaseInput(input);
 
     if (this.shouldSimulate()) {
-      return this.simulateReleaseMilestone(input);
+      return this.simulateReleaseMilestone(input as ReleaseMilestoneInputWithDemoContext);
     }
 
     const config = this.requireRealConfig();
@@ -357,6 +645,7 @@ export class StellarEscrowService implements EscrowService {
      * Each endpoint returns an unsigned XDR that the connected wallet signs
      * and `/helper/send-transaction` submits before moving to the next step.
      */
+    const evidenceHash = input.evidenceHash.trim().toLowerCase();
     const anchorResponse = await this.request(
       config.apiKey,
       'POST',
@@ -364,7 +653,7 @@ export class StellarEscrowService implements EscrowService {
       {
         contractId,
         milestoneIndex: String(milestoneIndex),
-        newEvidence: input.evidenceHash,
+        newEvidence: evidenceHash,
         newStatus: 'completed',
         serviceProvider: config.roles.serviceProvider,
       },
@@ -408,13 +697,33 @@ export class StellarEscrowService implements EscrowService {
     }
 
     const txHash = await this.signAndSend(config.apiKey, unsignedTransaction, config.signer);
+    const releasedAt = new Date().toISOString();
+    if (this.persistence?.saveMilestoneRelease) {
+      try {
+        await this.persistence.saveMilestoneRelease({
+          campaignId: input.campaignId,
+          milestoneId: input.milestoneId,
+          contractId,
+          txHash,
+          evidenceTxHash,
+          releasedAt,
+        });
+      } catch (error) {
+        throw new EscrowError(
+          `El hito se liberó en Stellar Testnet (${txHash}), pero no se pudo guardar en Supabase: ${
+            error instanceof Error ? error.message : 'error desconocido'
+          }`,
+        );
+      }
+    }
     return {
       milestoneId: input.milestoneId,
       status: 'RELEASED',
       txHash,
-      releasedAt: new Date().toISOString(),
+      releasedAt,
       isSimulated: false,
       evidenceTxHash,
+      evidenceHash,
     };
   }
 
@@ -544,11 +853,36 @@ export class StellarEscrowService implements EscrowService {
         error instanceof Error ? error.message : 'releaseMilestone requires a SHA-256 evidence hash.',
       );
     }
+    const evidenceHash = input.evidenceHash.trim();
+    if (
+      evidenceHash.startsWith('0x') ||
+      evidenceHash.startsWith('0X') ||
+      !/^[0-9a-f]{64}$/i.test(evidenceHash)
+    ) {
+      throw new EscrowError(
+        'releaseMilestone.evidenceHash must be a 64-char SHA-256 hex without the 0x prefix.',
+      );
+    }
   }
 
   /* ---------------------------------------------------------------------- */
   /* Simulation (demo-safe)                                                 */
   /* ---------------------------------------------------------------------- */
+
+  private persistDemoEscrows(): void {
+    const storage = demoStorage();
+    if (!storage) {
+      return;
+    }
+    try {
+      storage.setItem(
+        DEMO_ESCROWS_STORAGE_KEY,
+        JSON.stringify(serializeDemoEscrows(this.demoEscrows)),
+      );
+    } catch {
+      // Storage may be unavailable/full; the in-memory map remains the fallback.
+    }
+  }
 
   private simulateCreateEscrow(input: CreateEscrowInput): EscrowHandleResult {
     const escrowId = `DEMO-ESCROW-${input.campaignId.slice(0, 8).toUpperCase()}`;
@@ -568,26 +902,93 @@ export class StellarEscrowService implements EscrowService {
       milestoneIndex,
       releases: new Map(),
     });
+    this.persistDemoEscrows();
     return { escrowId, txHash, isSimulated: true };
   }
 
-  private simulateReleaseMilestone(input: ReleaseMilestoneInput): ReleaseMilestoneOutcome {
-    const track = this.demoEscrows.get(input.campaignId);
-    if (!track) {
-      throw new EscrowError(
-        `No demo escrow found for campaign ${input.campaignId}; call createEscrow first.`,
-      );
+  /**
+   * Rehydrates/creates a demo escrow when the UI releases evidence for a
+   * seeded campaign that was never explicitly funded in this browser. Only
+   * used by the simulation path; real Trustless Work payloads are untouched.
+   */
+  private ensureDemoEscrow(input: ReleaseMilestoneInputWithDemoContext): DemoEscrowTrack {
+    const existing = this.demoEscrows.get(input.campaignId);
+    if (existing) {
+      return existing;
     }
+
+    const context = input.demoCampaign;
+    const sourceMilestones: Array<{
+      milestoneId: string;
+      amountUsdc: number;
+      status?: string;
+    }> = [];
+    for (const milestone of context?.milestones ?? []) {
+      if (
+        milestone &&
+        typeof milestone.milestoneId === 'string' &&
+        milestone.milestoneId.trim() &&
+        Number.isFinite(milestone.amountUsdc) &&
+        milestone.amountUsdc > 0
+      ) {
+        sourceMilestones.push(milestone);
+      }
+    }
+    if (!sourceMilestones.some((milestone) => milestone.milestoneId === input.milestoneId)) {
+      sourceMilestones.push({
+        milestoneId: input.milestoneId,
+        amountUsdc: input.amountUsdc,
+      });
+    }
+
+    const milestoneIndex = new Map<string, number>();
+    const releasedMilestoneIds: string[] = [];
+    let milestoneTotal = 0;
+    let releasedUsdc = 0;
+    sourceMilestones.forEach((milestone, position) => {
+      milestoneIndex.set(milestone.milestoneId, position);
+      milestoneTotal = roundAmount(milestoneTotal + milestone.amountUsdc);
+      if ((milestone.status ?? '').toUpperCase() === 'RELEASED') {
+        releasedMilestoneIds.push(milestone.milestoneId);
+        releasedUsdc = roundAmount(releasedUsdc + milestone.amountUsdc);
+      }
+    });
+
+    const goalUsdc = toNumber(context?.totalAmountUsdc, 0);
+    const fundedUsdc = roundAmount(
+      Math.max(goalUsdc > 0 ? goalUsdc : milestoneTotal, milestoneTotal, input.amountUsdc),
+    );
+    const track: DemoEscrowTrack = {
+      escrowId: `DEMO-ESCROW-${input.campaignId.slice(0, 8).toUpperCase()}`,
+      campaignId: input.campaignId,
+      fundedUsdc,
+      releasedUsdc,
+      inCustodyUsdc: roundAmount(Math.max(fundedUsdc - releasedUsdc, 0)),
+      releasedMilestoneIds,
+      milestoneIndex,
+      releases: new Map(),
+    };
+    this.demoEscrows.set(input.campaignId, track);
+    this.persistDemoEscrows();
+    return track;
+  }
+
+  private simulateReleaseMilestone(
+    input: ReleaseMilestoneInputWithDemoContext,
+  ): ReleaseMilestoneOutcome {
+    const track = this.ensureDemoEscrow(input);
     if (track.releasedMilestoneIds.includes(input.milestoneId)) {
       throw new EscrowError(`Milestone ${input.milestoneId} was already released in this demo escrow.`);
     }
 
     const releasedAt = new Date().toISOString();
     const txHash = `DEMO-TX-RELEASE-${input.milestoneId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 16).toUpperCase()}`;
+    const evidenceHash = input.evidenceHash.trim().replace(/^0x/i, '').toLowerCase();
     track.releasedMilestoneIds.push(input.milestoneId);
-    track.releases.set(input.milestoneId, { txHash, releasedAt });
+    track.releases.set(input.milestoneId, { txHash, releasedAt, evidenceHash });
     track.releasedUsdc = roundAmount(track.releasedUsdc + input.amountUsdc);
     track.inCustodyUsdc = roundAmount(Math.max(track.fundedUsdc - track.releasedUsdc, 0));
+    this.persistDemoEscrows();
 
     return {
       milestoneId: input.milestoneId,
@@ -595,6 +996,7 @@ export class StellarEscrowService implements EscrowService {
       txHash,
       releasedAt,
       isSimulated: true,
+      evidenceHash,
     };
   }
 
@@ -609,24 +1011,10 @@ export class StellarEscrowService implements EscrowService {
     signer: EscrowSigner;
   } {
     const { apiKey, roles, trustline, signer } = this;
-    const missing: string[] = [];
-    if (!apiKey) {
-      missing.push('VITE_TRUSTLESS_WORK_API_KEY');
-    }
-    if (!roles) {
-      missing.push(
-        'roles (VITE_TRUSTLESS_WORK_APPROVER_ADDRESS, VITE_TRUSTLESS_WORK_SERVICE_PROVIDER_ADDRESS, VITE_TRUSTLESS_WORK_PLATFORM_ADDRESS, VITE_TRUSTLESS_WORK_RELEASE_SIGNER_ADDRESS, VITE_TRUSTLESS_WORK_DISPUTE_RESOLVER_ADDRESS)',
-      );
-    }
-    if (!trustline) {
-      missing.push('trustline (VITE_TRUSTLESS_WORK_TRUSTLINE_ADDRESS)');
-    }
-    if (!signer || !signer.address.trim()) {
-      missing.push('signer (connected Varial/Freighter wallet)');
-    }
+    const missing = this.missingRealConfig();
     if (missing.length > 0 || !apiKey || !roles || !trustline || !signer) {
       throw new EscrowConfigurationError(
-        `Trustless Work real mode requires: ${missing.join(', ')}. Enable demo mode for a simulated result.`,
+        `Trustless Work en simulación por configuración incompleta: falta ${missing.join(', ')}.`,
       );
     }
     return { apiKey, roles, trustline, signer };

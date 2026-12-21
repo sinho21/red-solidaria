@@ -54,6 +54,18 @@ const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const ED25519_PUBLIC_KEY_VERSION = 6 << 3; // 0x30
 const DEFAULT_FEE_STROOPS = 100_000;
 const STELLAR_TX_HASH_PATTERN = /^[0-9a-f]{64}$/i;
+const PLAIN_SHA256_PATTERN = /^[0-9a-f]{64}$/i;
+
+/** Accept only a plain 64-char SHA-256 hex string (never `0x...`). */
+function normalizePlainSha256(value: string, fieldName: string): string {
+  const trimmed = value.trim();
+  if (trimmed.startsWith('0x') || trimmed.startsWith('0X') || !PLAIN_SHA256_PATTERN.test(trimmed)) {
+    throw new SealSubmitterError(
+      `${fieldName} must be a 64-character SHA-256 hex string without the 0x prefix.`,
+    );
+  }
+  return trimmed.toLowerCase();
+}
 
 function horizonUrlFor(network: StellarNetwork): string {
   return network === 'PUBLIC'
@@ -210,7 +222,8 @@ export interface BuildSealXdrInput {
  */
 export function buildSealTransactionXdr(input: BuildSealXdrInput): string {
   const sourceKey = decodeStellarPublicKey(input.sourceAddress);
-  const memoHex = assertSha256Hex(input.memoHash, 'seal.memoHash');
+  assertSha256Hex(input.memoHash, 'seal.memoHash');
+  const memoHex = normalizePlainSha256(input.memoHash, 'seal.memoHash');
   const memoBytes = hexToBytes(memoHex);
   const writer = new XdrWriter();
 
@@ -280,10 +293,11 @@ export class StellarSealSubmitter implements SealTxSubmitter {
 
   async submitSealTransaction(payload: SealTxPayload): Promise<{ txHash: string }> {
     assertSha256Hex(payload.memoHash, 'seal.memoHash');
+    const memoHash = normalizePlainSha256(payload.memoHash, 'seal.memoHash');
     const address = (await this.signer.getAddress())?.trim();
     if (!address) {
       throw new SealSubmitterError(
-        'Real seal issuance requires a connected Varial/Freighter wallet.',
+        'Para emitir el Sello Renova en Testnet necesitas conectar Varial o Freighter.',
       );
     }
     decodeStellarPublicKey(address);
@@ -303,13 +317,22 @@ export class StellarSealSubmitter implements SealTxSubmitter {
     const unsignedXdr = buildSealTransactionXdr({
       sourceAddress: address,
       sequence: currentSequence + 1n,
-      memoHash: payload.memoHash,
+      memoHash,
       feeStroops: this.feeStroops,
     });
 
-    const signedXdr = (await this.signer.signTransaction(unsignedXdr)).trim();
+    let signedXdr = '';
+    try {
+      signedXdr = (await this.signer.signTransaction(unsignedXdr)).trim();
+    } catch (error) {
+      throw new SealSubmitterError(
+        `No se pudo firmar el Sello Renova en la wallet: ${
+          error instanceof Error ? error.message : 'error desconocido'
+        }`,
+      );
+    }
     if (!signedXdr) {
-      throw new SealSubmitterError('The wallet returned an empty signed transaction.');
+      throw new SealSubmitterError('La wallet devolvió una transacción firmada vacía.');
     }
 
     const submitBody = await this.request(
@@ -355,10 +378,15 @@ export class StellarSealSubmitter implements SealTxSubmitter {
       );
     }
     if (!response.ok) {
+      if (response.status === 404 && method === 'GET' && path.startsWith('/accounts/')) {
+        throw new SealSubmitterError(
+          'La cuenta de la wallet no está fondeada en Stellar Testnet. Actívala con XLM de prueba (Friendbot) y vuelve a intentar.',
+        );
+      }
       const message =
         extractErrorMessage(response.body) ??
-        `Horizon request failed with status ${response.status}.`;
-      throw new SealSubmitterError(message);
+        `Horizon respondió con estado ${response.status}.`;
+      throw new SealSubmitterError(`Horizon Testnet rechazó la solicitud: ${message}`);
     }
     return response.body;
   }
