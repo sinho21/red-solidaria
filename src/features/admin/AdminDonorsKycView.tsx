@@ -123,28 +123,44 @@ export function AdminDonorsKycView({ initialFilter = 'ALL' }: AdminDonorsKycView
     }));
   };
 
-  const handleValidateKyc = (donation: AdminDonation) => {
+  const handleValidateKyc = async (donation: AdminDonation) => {
     const current = states[donation.id];
     const alreadyVerified = current?.kycStatus === 'VERIFIED';
-    updateDonationState(donation.id, { kycStatus: 'VERIFIED' });
-    setFeedback({
-      tone: 'success',
-      message: alreadyVerified
-        ? `KYC/AML de ${donation.donorAlias} ya estaba verificado en la bóveda privada off-chain. No se envió ningún dato personal a Stellar.`
-        : `KYC/AML validado para ${donation.donorAlias}. La información fiscal permanece en la bóveda privada off-chain y nunca se envía a Stellar.`,
-    });
+    try {
+      await app.donationsAdmin.approveKyc(donation.id);
+      updateDonationState(donation.id, { kycStatus: 'VERIFIED' });
+      setFeedback({
+        tone: 'success',
+        message: alreadyVerified
+          ? `KYC/AML de ${donation.donorAlias} ya estaba verificado en la bóveda privada off-chain. No se envió ningún dato personal a Stellar.`
+          : `KYC/AML validado para ${donation.donorAlias}. La información fiscal permanece en la bóveda privada off-chain y nunca se envía a Stellar.`,
+      });
+    } catch {
+      setFeedback({
+        tone: 'warning',
+        message: 'No se pudo validar el KYC en Supabase. Revisa tu sesión de administración.',
+      });
+    }
   };
 
-  const handleIssueCertificate = (donation: AdminDonation) => {
-    const certificateId = donation.certificateId ?? donation.id;
-    updateDonationState(donation.id, {
-      certificateStatus: 'ISSUED',
-      certificateId,
-    });
-    setFeedback({
-      tone: 'success',
-      message: `Certificado emitido para ${donation.donorAlias} en la bóveda privada. Ya puedes abrir Ver PDF o imprimirlo.`,
-    });
+  const handleIssueCertificate = async (donation: AdminDonation) => {
+    try {
+      await app.donationsAdmin.issueCertificate(donation.id);
+      const certificateId = donation.certificateId ?? donation.id;
+      updateDonationState(donation.id, {
+        certificateStatus: 'ISSUED',
+        certificateId,
+      });
+      setFeedback({
+        tone: 'success',
+        message: `Certificado emitido para ${donation.donorAlias} en la bóveda privada. Ya puedes abrir Ver PDF o imprimirlo.`,
+      });
+    } catch {
+      setFeedback({
+        tone: 'warning',
+        message: 'No se pudo emitir el certificado en Supabase. Revisa tu sesión de administración.',
+      });
+    }
   };
 
   const handleClosePreview = () => setPreviewId(null);
@@ -312,7 +328,9 @@ export function AdminDonorsKycView({ initialFilter = 'ALL' }: AdminDonorsKycView
                           variant="secondary"
                           size="sm"
                           leadingIcon={<ShieldCheck className="h-3.5 w-3.5" />}
-                          onClick={() => handleValidateKyc(donation)}
+                          onClick={() => {
+                            void handleValidateKyc(donation);
+                          }}
                         >
                           Validar KYC
                         </NeuButton>
@@ -321,7 +339,9 @@ export function AdminDonorsKycView({ initialFilter = 'ALL' }: AdminDonorsKycView
                           size="sm"
                           disabled={local.certificateStatus === 'ISSUED'}
                           leadingIcon={<ReceiptText className="h-3.5 w-3.5" />}
-                          onClick={() => handleIssueCertificate(donation)}
+                          onClick={() => {
+                            void handleIssueCertificate(donation);
+                          }}
                         >
                           Emitir Certificado
                         </NeuButton>
