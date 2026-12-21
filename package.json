@@ -10,6 +10,7 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@stellar/varial-sdk": "^7.0.0",
     "@supabase/supabase-js": "^2.120.1",
     "lucide-react": "^1.94.0",
     "react": "^19.3.1",
