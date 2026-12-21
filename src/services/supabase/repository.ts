@@ -80,6 +80,7 @@ interface OrganizationRow {
 
 interface EvidenceRefRow {
   id: string;
+  milestone_id?: string;
   created_at?: string | null;
 }
 
@@ -151,15 +152,18 @@ interface EvidenceRow {
   id: string;
   milestone_id: string;
   storage_path: string;
-  file_name: string;
-  mime_type: string | null;
-  sha256_hash: string;
+  file_name: string | null;
+  mime_type?: string | null;
+  sha256_hash?: string | null;
+  file_hash?: string | null;
+  hash?: string | null;
   ai_review_status: string | null;
   ai_review_summary: string | null;
-  created_at: string;
-  updated_at: string | null;
-  reviewed_at: string | null;
-  reviewed_by: string | null;
+  created_at?: string | null;
+  uploaded_at?: string | null;
+  updated_at?: string | null;
+  reviewed_at?: string | null;
+  reviewed_by?: string | null;
 }
 
 interface DonationRow {
@@ -212,6 +216,62 @@ interface OrganizationListRow {
 /* -------------------------------------------------------------------------- */
 
 const EVIDENCE_BUCKET = 'evidences';
+
+const MIME_TYPE_BY_EXTENSION: Record<string, string> = {
+  pdf: 'application/pdf',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  txt: 'text/plain',
+  csv: 'text/csv',
+  json: 'application/json',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  zip: 'application/zip',
+};
+
+function resolveEvidenceMimeType(mimeType: unknown, fileName: string | null | undefined): string {
+  const extension = (fileName ?? '').split(/[\\/]/).pop()?.split('.').pop()?.toLowerCase() ?? '';
+  const fromExtension = MIME_TYPE_BY_EXTENSION[extension] ?? null;
+  if (typeof mimeType === 'string') {
+    const normalized = mimeType.trim().toLowerCase();
+    if (normalized && normalized !== 'application/octet-stream') {
+      return normalized;
+    }
+  }
+  return fromExtension ?? 'application/octet-stream';
+}
+
+function validTimestamp(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed || /^0+$/.test(trimmed)) {
+    return null;
+  }
+  const date = new Date(trimmed);
+  if (Number.isNaN(date.getTime()) || date.getTime() <= 0) {
+    return null;
+  }
+  return trimmed;
+}
+
+function resolveEvidenceHash(
+  row: Pick<EvidenceRow, 'sha256_hash' | 'file_hash' | 'hash'>,
+): string {
+  for (const candidate of [row.sha256_hash, row.file_hash, row.hash]) {
+    if (typeof candidate === 'string' && candidate.trim()) {
+      return candidate.trim().replace(/^0x/i, '').toLowerCase();
+    }
+  }
+  return '';
+}
 
 const TRAINING_SLUG_BY_POSITION: Record<number, TrainingModuleId> = {
   1: 'marketing-digital',
@@ -433,14 +493,20 @@ function mapPublicCertificate(row: PublicCertificateRow): DonationCertificate {
 }
 
 function mapEvidence(row: EvidenceRow): MilestoneEvidence {
+  const fileName = row.file_name ?? '';
+  const uploadedAt =
+    validTimestamp(row.uploaded_at) ??
+    validTimestamp(row.created_at) ??
+    validTimestamp(row.updated_at) ??
+    '';
   const evidence: MilestoneEvidence = {
     id: row.id,
     milestoneId: row.milestone_id,
     storagePath: row.storage_path,
-    fileName: row.file_name,
-    mimeType: row.mime_type ?? 'application/octet-stream',
-    sha256Hash: row.sha256_hash,
-    uploadedAt: row.created_at,
+    fileName,
+    mimeType: resolveEvidenceMimeType(row.mime_type, fileName),
+    sha256Hash: resolveEvidenceHash(row),
+    uploadedAt,
   };
 
   const aiStatus = (row.ai_review_status ?? '').toUpperCase();
@@ -448,16 +514,125 @@ function mapEvidence(row: EvidenceRow): MilestoneEvidence {
     evidence.aiReview = {
       verdict: aiStatus === 'CLEAR' ? 'MATCH' : 'NEEDS_REVIEW',
       summary: row.ai_review_summary,
-      checkedAt: row.updated_at ?? row.created_at,
+      checkedAt: validTimestamp(row.updated_at) ?? uploadedAt,
     };
   }
-  if (row.reviewed_at) {
-    evidence.reviewedAt = row.reviewed_at;
+  const reviewedAt = validTimestamp(row.reviewed_at);
+  if (reviewedAt) {
+    evidence.reviewedAt = reviewedAt;
   }
   if (row.reviewed_by) {
     evidence.reviewerId = row.reviewed_by;
   }
   return evidence;
+}
+
+/**
+ * `milestone_evidences` is a private table. Only authenticated foundation
+ * admins or organization owners may read it; public visitors get milestones
+ * without evidence references instead of a `permission denied` error.
+ */
+async function hasPrivateEvidenceAccess(supabase: SupabaseClient): Promise<boolean> {
+  try {
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError || !sessionData.session) {
+      return false;
+    }
+    const user = sessionData.session.user;
+    const metadataRole =
+      (user.app_metadata as Record<string, unknown> | undefined)?.role ??
+      (user.user_metadata as Record<string, unknown> | undefined)?.role;
+    if (metadataRole === 'fundacion_admin' || metadataRole === 'organizacion') {
+      return true;
+    }
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (profileError || !profile) {
+      return false;
+    }
+    const role = (profile as { role?: unknown }).role;
+    return role === 'fundacion_admin' || role === 'organizacion';
+  } catch {
+    return false;
+  }
+}
+
+async function fetchEvidenceRefsByMilestone(
+  supabase: SupabaseClient,
+  milestoneIds: string[],
+): Promise<Map<string, EvidenceRefRow[]>> {
+  const map = new Map<string, EvidenceRefRow[]>();
+  if (milestoneIds.length === 0) {
+    return map;
+  }
+  try {
+    const { data, error } = await supabase
+      .from('milestone_evidences')
+      .select('id, milestone_id, created_at')
+      .in('milestone_id', milestoneIds)
+      .order('created_at', { ascending: false });
+    if (error) {
+      return map;
+    }
+    for (const row of (data ?? []) as unknown as EvidenceRefRow[]) {
+      if (!row.milestone_id) {
+        continue;
+      }
+      const list = map.get(row.milestone_id) ?? [];
+      list.push(row);
+      map.set(row.milestone_id, list);
+    }
+  } catch {
+    return map;
+  }
+  return map;
+}
+
+async function attachEvidenceRefsToCampaignRows(
+  supabase: SupabaseClient,
+  rows: CampaignRow[],
+): Promise<CampaignRow[]> {
+  if (rows.length === 0 || !(await hasPrivateEvidenceAccess(supabase))) {
+    return rows;
+  }
+  const milestoneIds = rows.flatMap((row) => (row.milestones ?? []).map((milestone) => milestone.id));
+  if (milestoneIds.length === 0) {
+    return rows;
+  }
+  const refs = await fetchEvidenceRefsByMilestone(supabase, milestoneIds);
+  if (refs.size === 0) {
+    return rows;
+  }
+  return rows.map((row) => ({
+    ...row,
+    milestones: row.milestones?.map((milestone) => ({
+      ...milestone,
+      milestone_evidences: refs.get(milestone.id) ?? [],
+    })),
+  }));
+}
+
+async function attachEvidenceRefsToMilestoneRows(
+  supabase: SupabaseClient,
+  rows: MilestoneRow[],
+): Promise<MilestoneRow[]> {
+  if (rows.length === 0 || !(await hasPrivateEvidenceAccess(supabase))) {
+    return rows;
+  }
+  const refs = await fetchEvidenceRefsByMilestone(
+    supabase,
+    rows.map((row) => row.id),
+  );
+  if (refs.size === 0) {
+    return rows;
+  }
+  return rows.map((row) => ({
+    ...row,
+    milestone_evidences: refs.get(row.id) ?? [],
+  }));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -487,28 +662,29 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
     const { data, error } = await supabase
       .from('campaigns')
       .select(
-        '*, organizations(id, name, seal_status, seal_tx_hash, seal_issued_at), milestones(*, milestone_evidences(id, created_at))',
+        '*, organizations(id, name, seal_status, seal_tx_hash, seal_issued_at), milestones(*)',
       )
       .order('created_at', { ascending: false });
     if (error) {
       throw new Error(`listCampaigns failed: ${error.message}`);
     }
 
-    const rows = (data ?? []) as unknown as CampaignRow[];
+    let rows = (data ?? []) as unknown as CampaignRow[];
     if (rows.length === 0) {
       return [];
     }
 
+    rows = await attachEvidenceRefsToCampaignRows(supabase, rows);
+
     const { data: totalsData, error: totalsError } = await supabase
       .from('v_campaign_totals')
       .select('campaign_id, raised_cop, raised_usdc, released_cop, released_usdc, in_custody_cop, in_custody_usdc');
-    if (totalsError) {
-      throw new Error(`listCampaigns totals failed: ${totalsError.message}`);
-    }
 
     const totals = new Map<string, CampaignTotalsRow>();
-    for (const total of (totalsData ?? []) as unknown as CampaignTotalsRow[]) {
-      totals.set(total.campaign_id, total);
+    if (!totalsError) {
+      for (const total of (totalsData ?? []) as unknown as CampaignTotalsRow[]) {
+        totals.set(total.campaign_id, total);
+      }
     }
     return rows.map((row) => mapCampaign(row, totals.get(row.id)));
   }
@@ -518,7 +694,7 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
     const { data, error } = await supabase
       .from('campaigns')
       .select(
-        '*, organizations(id, name, seal_status, seal_tx_hash, seal_issued_at), milestones(*, milestone_evidences(id, created_at))',
+        '*, organizations(id, name, seal_status, seal_tx_hash, seal_issued_at), milestones(*)',
       )
       .eq('id', campaignId)
       .maybeSingle();
@@ -529,18 +705,19 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
       return null;
     }
 
+    const [row] = await attachEvidenceRefsToCampaignRows(supabase, [
+      data as unknown as CampaignRow,
+    ]);
+
     const { data: totalsData, error: totalsError } = await supabase
       .from('v_campaign_totals')
       .select('campaign_id, raised_cop, raised_usdc, released_cop, released_usdc, in_custody_cop, in_custody_usdc')
       .eq('campaign_id', campaignId)
       .maybeSingle();
-    if (totalsError) {
-      throw new Error(`getCampaign totals failed: ${totalsError.message}`);
-    }
 
     return mapCampaign(
-      data as unknown as CampaignRow,
-      (totalsData as unknown as CampaignTotalsRow | null) ?? undefined,
+      row ?? (data as unknown as CampaignRow),
+      totalsError ? undefined : ((totalsData as unknown as CampaignTotalsRow | null) ?? undefined),
     );
   }
 
@@ -548,26 +725,36 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
     const supabase = this.resolveClient();
     const { data, error } = await supabase
       .from('milestones')
-      .select('*, milestone_evidences(id, created_at)')
+      .select('*')
       .eq('campaign_id', campaignId)
       .order('position', { ascending: true });
     if (error) {
       throw new Error(`listMilestones failed: ${error.message}`);
     }
-    return ((data ?? []) as unknown as MilestoneRow[]).map(mapMilestone);
+    const rows = await attachEvidenceRefsToMilestoneRows(
+      supabase,
+      (data ?? []) as unknown as MilestoneRow[],
+    );
+    return rows.map(mapMilestone);
   }
 
   async getMilestone(milestoneId: string): Promise<Milestone | null> {
     const supabase = this.resolveClient();
     const { data, error } = await supabase
       .from('milestones')
-      .select('*, milestone_evidences(id, created_at)')
+      .select('*')
       .eq('id', milestoneId)
       .maybeSingle();
     if (error) {
       throw new Error(`getMilestone failed: ${error.message}`);
     }
-    return data ? mapMilestone(data as unknown as MilestoneRow) : null;
+    if (!data) {
+      return null;
+    }
+    const [row] = await attachEvidenceRefsToMilestoneRows(supabase, [
+      data as unknown as MilestoneRow,
+    ]);
+    return mapMilestone(row ?? (data as unknown as MilestoneRow));
   }
 
   async updateMilestoneStatus(
@@ -716,6 +903,9 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
 
   async getEvidence(milestoneId: string): Promise<MilestoneEvidence | null> {
     const supabase = this.resolveClient();
+    if (!(await hasPrivateEvidenceAccess(supabase))) {
+      return null;
+    }
     const { data, error } = await supabase
       .from('milestone_evidences')
       .select('*')
@@ -731,6 +921,9 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
 
   async listEvidences(campaignId?: string): Promise<MilestoneEvidence[]> {
     const supabase = this.resolveClient();
+    if (!(await hasPrivateEvidenceAccess(supabase))) {
+      return [];
+    }
     let query = supabase
       .from('milestone_evidences')
       .select('*')
@@ -741,7 +934,7 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
         .select('id')
         .eq('campaign_id', campaignId);
       if (milestoneError) {
-        throw new Error(`listEvidences milestones failed: ${milestoneError.message}`);
+        return [];
       }
       const ids = ((milestoneRows ?? []) as Array<{ id: string }>).map((row) => row.id);
       if (ids.length === 0) {
@@ -751,7 +944,7 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
     }
     const { data, error } = await query;
     if (error) {
-      throw new Error(`listEvidences failed: ${error.message}`);
+      return [];
     }
     return ((data ?? []) as unknown as EvidenceRow[]).map(mapEvidence);
   }
@@ -953,32 +1146,59 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
     if (orgs.length === 0) {
       return [];
     }
-    const { data: trainingData, error: trainingError } = await supabase
-      .from('organization_training')
-      .select('organization_id, status');
-    if (trainingError) {
-      throw new Error(`listOrganizations training failed: ${trainingError.message}`);
+
+    // `organization_training` is private: skip it without a session.
+    let trainingRows: Array<{ organization_id: string; status: string }> = [];
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (!sessionError && sessionData.session) {
+        const { data: trainingData, error: trainingError } = await supabase
+          .from('organization_training')
+          .select('organization_id, status');
+        if (!trainingError) {
+          trainingRows = (trainingData ?? []) as Array<{
+            organization_id: string;
+            status: string;
+          }>;
+        }
+      }
+    } catch {
+      trainingRows = [];
     }
-    const { data: moduleData, error: moduleError } = await supabase
-      .from('training_modules')
-      .select('id');
-    if (moduleError) {
-      throw new Error(`listOrganizations modules failed: ${moduleError.message}`);
+
+    let trainingTotal = 0;
+    try {
+      const { data: moduleData, error: moduleError } = await supabase
+        .from('training_modules')
+        .select('id');
+      if (!moduleError) {
+        trainingTotal = (moduleData ?? []).length;
+      }
+    } catch {
+      trainingTotal = 0;
     }
-    const { data: campaignData, error: campaignError } = await supabase
-      .from('campaigns')
-      .select('id, organization_id, status, location');
-    if (campaignError) {
-      throw new Error(`listOrganizations campaigns failed: ${campaignError.message}`);
-    }
-    const trainingTotal = (moduleData ?? []).length;
-    const trainingRows = (trainingData ?? []) as Array<{ organization_id: string; status: string }>;
-    const campaigns = (campaignData ?? []) as Array<{
+
+    let campaigns: Array<{
       id: string;
       organization_id: string;
       status: string;
       location: string | null;
-    }>;
+    }> = [];
+    try {
+      const { data: campaignData, error: campaignError } = await supabase
+        .from('campaigns')
+        .select('id, organization_id, status, location');
+      if (!campaignError) {
+        campaigns = (campaignData ?? []) as Array<{
+          id: string;
+          organization_id: string;
+          status: string;
+          location: string | null;
+        }>;
+      }
+    } catch {
+      campaigns = [];
+    }
 
     return orgs.map((org) => {
       const completed = trainingRows.filter(
@@ -1030,6 +1250,12 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
 
   async getDonationsAdmin(campaignId?: string): Promise<AdminDonation[]> {
     const supabase = this.resolveClient();
+    // `donations` is a private table. Without a session PostgREST answers
+    // `permission denied`, so public views get an empty list instead of an error.
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) {
+      return [];
+    }
     let query = supabase
       .from('donations')
       .select(
@@ -1047,15 +1273,14 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
     const { data: certData, error: certError } = await supabase
       .from('donation_certificates')
       .select('donation_id, certificate_code');
-    if (certError) {
-      throw new Error(`getDonationsAdmin certificates failed: ${certError.message}`);
-    }
     const certByDonation = new Map<string, string>();
-    for (const cert of (certData ?? []) as Array<{
-      donation_id: string;
-      certificate_code: string;
-    }>) {
-      certByDonation.set(cert.donation_id, cert.certificate_code);
+    if (!certError) {
+      for (const cert of (certData ?? []) as Array<{
+        donation_id: string;
+        certificate_code: string;
+      }>) {
+        certByDonation.set(cert.donation_id, cert.certificate_code);
+      }
     }
     return rows.map((row) => mapAdminDonation(row, certByDonation.get(row.id)));
   }
@@ -1120,7 +1345,7 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
     const baseName = rawName.split(/[\\/]/).pop() ?? 'evidence.bin';
     const safeName = baseName.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'evidence.bin';
     const storagePath = `${input.campaignId}/${input.milestoneId}/${safeName}`;
-    const mimeType = input.file.type || 'application/octet-stream';
+    const mimeType = resolveEvidenceMimeType(input.file.type, safeName);
     const sha256Hash = await sha256FileHex(input.file);
 
     const { error } = await supabase.storage.from(EVIDENCE_BUCKET).upload(storagePath, input.file, {
@@ -1235,10 +1460,7 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
       countQuery = countQuery.eq('campaign_id', campaignId);
     }
     const { count, error: countError } = await countQuery;
-    if (countError) {
-      throw new Error(`getTransparencySummary released count failed: ${countError.message}`);
-    }
-    const releasedMilestones = count ?? 0;
+    const releasedMilestones = countError ? 0 : (count ?? 0);
 
     if (campaignId) {
       const { data, error } = await supabase

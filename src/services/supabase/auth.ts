@@ -40,10 +40,16 @@ export interface AuthSession {
   profile: AuthProfile;
 }
 
+export type SignUpRole = 'donor' | 'organization';
+
 export interface SignUpInput {
   email: string;
   password: string;
   fullName?: string;
+  /** Public self-registration only allows donor or organization. */
+  role?: SignUpRole;
+  /** Required when role is 'organization'. */
+  organizationName?: string;
 }
 
 export interface SupabaseAuthService {
@@ -196,15 +202,41 @@ export class SupabaseAuthAdapter implements SupabaseAuthService {
 
   async signUp(input: SignUpInput): Promise<AuthSession | null> {
     assertEmailPassword(input.email, input.password);
-    const client = this.requireClient();
+    const role: SignUpRole = input.role === 'organization' ? 'organization' : 'donor';
     const fullName = input.fullName?.trim();
+    const organizationName = input.organizationName?.trim();
+    if (role === 'organization' && !organizationName) {
+      throw new Error('Ingresa el nombre de tu organización o colectivo.');
+    }
+    const client = this.requireClient();
+    const metadata: Record<string, string> = {};
+    if (fullName) {
+      metadata.full_name = fullName;
+    }
+    metadata.signup_role = role;
+    if (role === 'organization' && organizationName) {
+      metadata.organization_name = organizationName;
+    }
     const { data, error } = await client.auth.signUp({
       email: input.email.trim(),
       password: input.password,
-      ...(fullName ? { options: { data: { full_name: fullName } } } : {}),
+      options: { data: metadata },
     });
     if (error) {
       throw new Error(`signUp failed: ${error.message}`);
+    }
+
+    // The DB trigger creates the profile (and organization) for every auth user.
+    // This idempotent RPC also covers databases where the trigger predates 0005
+    // and only runs when Supabase returned an active session.
+    if (data.session) {
+      const { error: profileError } = await client.rpc('complete_signup_profile', {
+        p_role: role,
+        p_organization_name: role === 'organization' ? organizationName : null,
+      });
+      if (profileError) {
+        throw new Error(`signUp profile setup failed: ${profileError.message}`);
+      }
     }
     return this.resolveSession(data.session ?? null);
   }
