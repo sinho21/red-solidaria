@@ -193,7 +193,7 @@ export interface DataFacade {
 
 export const data: DataFacade = {
   get isSimulated() {
-    return repository.isSimulated;
+    return isSimulated;
   },
   async getDashboard() {
     const [campaigns, transparency] = await Promise.all([
@@ -476,4 +476,10 @@ export const fx: FxFacade = {
   fallbackRate: usdcToCopRate,
 };
 
-export type { AuthSession, CampaignDraft, EvidenceReviewResult, FxRateQuote };
+export type {
+  AuthSession,
+  CampaignDraft,
+  EvidenceReviewResult,
+  FxRateQuote,
+  SignUpInput,
+};
