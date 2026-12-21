@@ -273,8 +273,8 @@ function deserializeDemoEscrows(escrows: Map<string, DemoEscrowTrack>): void {
             releases.set(entry[0], {
               txHash: entry[1].txHash,
               releasedAt: entry[1].releasedAt,
-              ...(typeof entry[1].evidenceHash === 'string'
-                ? { evidenceHash: entry[1].evidenceHash }
+              ...(typeof entry[1].evidenceHash === 'string' && entry[1].evidenceHash.trim()
+                ? { evidenceHash: entry[1].evidenceHash.trim().replace(/^0x/i, '').toLowerCase() }
                 : {}),
             });
           }
@@ -729,6 +729,9 @@ export class StellarEscrowService implements EscrowService {
 
   async getEscrow(campaignId: string): Promise<EscrowSnapshotResult | null> {
     if (this.shouldSimulate()) {
+      if (!this.demoEscrows.has(campaignId)) {
+        deserializeDemoEscrows(this.demoEscrows);
+      }
       const track = this.demoEscrows.get(campaignId);
       if (!track) {
         return null;
@@ -912,8 +915,15 @@ export class StellarEscrowService implements EscrowService {
    * used by the simulation path; real Trustless Work payloads are untouched.
    */
   private ensureDemoEscrow(input: ReleaseMilestoneInputWithDemoContext): DemoEscrowTrack {
+    if (!this.demoEscrows.has(input.campaignId)) {
+      deserializeDemoEscrows(this.demoEscrows);
+    }
     const existing = this.demoEscrows.get(input.campaignId);
     if (existing) {
+      if (!existing.milestoneIndex.has(input.milestoneId)) {
+        existing.milestoneIndex.set(input.milestoneId, existing.milestoneIndex.size);
+        this.persistDemoEscrows();
+      }
       return existing;
     }
 

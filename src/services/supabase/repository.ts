@@ -528,36 +528,82 @@ function mapEvidence(row: EvidenceRow): MilestoneEvidence {
 }
 
 /**
+ * Reads the authenticated user's role strictly from `public.profiles` (never
+ * from client-writable `user_metadata`). Returns `null` when unauthenticated.
+ */
+async function getAuthenticatedProfile(
+  supabase: SupabaseClient,
+): Promise<{ userId: string; role: string | null; organizationId: string | null } | null> {
+  try {
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError || !sessionData.session?.user) {
+      return null;
+    }
+    const userId = sessionData.session.user.id;
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .select('role, organization_id')
+      .eq('id', userId)
+      .maybeSingle();
+    if (profileError || !profile) {
+      return { userId, role: null, organizationId: null };
+    }
+    const row = profile as { role?: string | null; organization_id?: string | null };
+    return {
+      userId,
+      role: typeof row.role === 'string' ? row.role.toLowerCase() : null,
+      organizationId: typeof row.organization_id === 'string' ? row.organization_id : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves the caller's `organization_id` from `auth.uid()`:
+ * first `profiles.organization_id`, then `organizations.owner_id`.
+ */
+async function resolveOrganizationIdFromAuth(
+  supabase: SupabaseClient,
+): Promise<{ userId: string; role: string | null; organizationId: string | null } | null> {
+  const profile = await getAuthenticatedProfile(supabase);
+  if (!profile) {
+    return null;
+  }
+  if (profile.organizationId) {
+    return profile;
+  }
+  try {
+    const { data: ownedOrg, error: ownedOrgError } = await supabase
+      .from('organizations')
+      .select('id')
+      .eq('owner_id', profile.userId)
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (ownedOrgError || !ownedOrg) {
+      return profile;
+    }
+    return {
+      ...profile,
+      organizationId: (ownedOrg as { id: string }).id,
+    };
+  } catch {
+    return profile;
+  }
+}
+
+/**
  * `milestone_evidences` is a private table. Only authenticated foundation
  * admins or organization owners may read it; public visitors get milestones
  * without evidence references instead of a `permission denied` error.
  */
 async function hasPrivateEvidenceAccess(supabase: SupabaseClient): Promise<boolean> {
-  try {
-    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-    if (sessionError || !sessionData.session) {
-      return false;
-    }
-    const user = sessionData.session.user;
-    const metadataRole =
-      (user.app_metadata as Record<string, unknown> | undefined)?.role ??
-      (user.user_metadata as Record<string, unknown> | undefined)?.role;
-    if (metadataRole === 'fundacion_admin' || metadataRole === 'organizacion') {
-      return true;
-    }
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .maybeSingle();
-    if (profileError || !profile) {
-      return false;
-    }
-    const role = (profile as { role?: unknown }).role;
-    return role === 'fundacion_admin' || role === 'organizacion';
-  } catch {
+  const profile = await getAuthenticatedProfile(supabase);
+  if (!profile) {
     return false;
   }
+  return profile.role === 'foundation_admin' || profile.role === 'organization';
 }
 
 async function fetchEvidenceRefsByMilestone(
@@ -780,38 +826,63 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
 
   async listTrainingModules(organizationId: string): Promise<TrainingModule[]> {
     const supabase = this.resolveClient();
-    const { data, error } = await supabase
-      .from('organization_training')
-      .select(
-        'organization_id, module_id, status, completed_at, training_modules(id, position, title, description)',
-      )
-      .eq('organization_id', organizationId);
-    if (error) {
-      throw new Error(`listTrainingModules failed: ${error.message}`);
+    const { data: catalogData, error: catalogError } = await supabase
+      .from('training_modules')
+      .select('id, position, title, description')
+      .order('position', { ascending: true });
+    if (catalogError) {
+      throw new Error(`listTrainingModules failed: ${catalogError.message}`);
+    }
+    const catalog = (catalogData ?? []) as unknown as TrainingModuleRow[];
+    if (catalog.length === 0) {
+      return [];
     }
 
-    const entries: Array<{ position: number; module: TrainingModule }> = [];
-    for (const row of (data ?? []) as unknown as OrganizationTrainingRow[]) {
-      const moduleRow = firstRow(row.training_modules);
-      if (!moduleRow) {
-        continue;
+    const authProfile = await resolveOrganizationIdFromAuth(supabase);
+    const effectiveOrgId =
+      authProfile?.role === 'foundation_admin' && organizationId
+        ? organizationId
+        : authProfile?.organizationId ?? '';
+
+    const progressByModuleId = new Map<string, { status: string; completed_at: string | null }>();
+    if (
+      effectiveOrgId &&
+      authProfile &&
+      (authProfile.role === 'foundation_admin' || authProfile.role === 'organization')
+    ) {
+      const { data: progressData, error: progressError } = await supabase
+        .from('organization_training')
+        .select('organization_id, module_id, status, completed_at')
+        .eq('organization_id', effectiveOrgId);
+      if (!progressError) {
+        for (const row of (progressData ?? []) as unknown as OrganizationTrainingRow[]) {
+          progressByModuleId.set(row.module_id, {
+            status: row.status,
+            completed_at: row.completed_at,
+          });
+        }
       }
+    }
+
+    const modules: TrainingModule[] = [];
+    for (const moduleRow of catalog) {
       const slug = TRAINING_SLUG_BY_POSITION[toNumber(moduleRow.position)];
       if (!slug) {
         continue;
       }
+      const progress = progressByModuleId.get(moduleRow.id);
       const module: TrainingModule = {
         id: slug,
         title: moduleRow.title,
         description: moduleRow.description ?? '',
-        status: mapTrainingStatus(row.status),
+        status: progress ? mapTrainingStatus(progress.status) : 'PENDING',
       };
-      if (row.completed_at) {
-        module.completedAt = row.completed_at;
+      if (progress?.completed_at) {
+        module.completedAt = progress.completed_at;
       }
-      entries.push({ position: toNumber(moduleRow.position), module });
+      modules.push(module);
     }
-    return entries.sort((a, b) => a.position - b.position).map((entry) => entry.module);
+    return modules;
   }
 
   async completeTrainingModule(
@@ -819,6 +890,19 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
     moduleId: TrainingModuleId,
   ): Promise<TrainingModule> {
     const supabase = this.resolveClient();
+    const authProfile = await resolveOrganizationIdFromAuth(supabase);
+    if (!authProfile) {
+      throw new Error('Debes iniciar sesión para registrar el avance de formación.');
+    }
+    const effectiveOrgId =
+      authProfile.role === 'foundation_admin' && organizationId
+        ? organizationId
+        : authProfile.organizationId ?? '';
+    if (!effectiveOrgId) {
+      throw new Error(
+        'Tu cuenta no tiene una organización vinculada para registrar la formación.',
+      );
+    }
     const position = TRAINING_POSITION_BY_SLUG[moduleId];
     if (!position) {
       throw new Error(`Unknown training module: ${String(moduleId)}`);
@@ -842,7 +926,7 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
       .from('organization_training')
       .upsert(
         {
-          organization_id: organizationId,
+          organization_id: effectiveOrgId,
           module_id: moduleRow.id,
           status: 'completed',
           completed_at: completedAt,
@@ -1049,13 +1133,22 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
         throw new Error(`saveCampaign update failed: ${error.message}`);
       }
     } else {
+      const authProfile = await resolveOrganizationIdFromAuth(supabase);
+      if (!authProfile) {
+        throw new Error('Debes iniciar sesión para crear una campaña.');
+      }
+      if (!authProfile.organizationId) {
+        throw new Error(
+          'Tu cuenta no tiene una organización vinculada. Completa el registro de organización primero.',
+        );
+      }
       const { data, error } = await supabase
         .from('campaigns')
         .insert({
-          organization_id: input.organizationId,
+          organization_id: authProfile.organizationId,
           title: input.title.trim(),
           description: input.summary.trim(),
-          location: input.location?.trim() || 'Atlántico, Colombia',
+          location: input.location?.trim() ?? '',
           goal_amount_cop: input.goalCop,
           goal_amount_usdc: input.goalUsdc,
           status: (input.status ?? 'ACTIVE').toLowerCase(),
@@ -1147,11 +1240,14 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
       return [];
     }
 
-    // `organization_training` is private: skip it without a session.
+    // `organization_training` is private: skip it without an authorized role.
     let trainingRows: Array<{ organization_id: string; status: string }> = [];
-    try {
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      if (!sessionError && sessionData.session) {
+    const authProfile = await getAuthenticatedProfile(supabase);
+    if (
+      authProfile &&
+      (authProfile.role === 'foundation_admin' || authProfile.role === 'organization')
+    ) {
+      try {
         const { data: trainingData, error: trainingError } = await supabase
           .from('organization_training')
           .select('organization_id, status');
@@ -1161,9 +1257,9 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
             status: string;
           }>;
         }
+      } catch {
+        trainingRows = [];
       }
-    } catch {
-      trainingRows = [];
     }
 
     let trainingTotal = 0;
@@ -1209,8 +1305,7 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
       const activeCampaigns = orgCampaigns.filter(
         (campaign) => campaign.status.toLowerCase() === 'active',
       ).length;
-      const location =
-        orgCampaigns.find((campaign) => campaign.location)?.location ?? 'Atlántico, Colombia';
+      const location = orgCampaigns.find((campaign) => campaign.location)?.location ?? '';
       return {
         id: org.id,
         name: org.name ?? '',
@@ -1250,10 +1345,10 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
 
   async getDonationsAdmin(campaignId?: string): Promise<AdminDonation[]> {
     const supabase = this.resolveClient();
-    // `donations` is a private table. Without a session PostgREST answers
-    // `permission denied`, so public views get an empty list instead of an error.
-    const { data: sessionData } = await supabase.auth.getSession();
-    if (!sessionData.session) {
+    // `donations` is a private table. Only foundation admins may list all rows;
+    // unauthenticated visitors and other roles get an empty list (zero permission denied).
+    const profile = await getAuthenticatedProfile(supabase);
+    if (!profile || profile.role !== 'foundation_admin') {
       return [];
     }
     let query = supabase
@@ -1391,12 +1486,21 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
 
   async listDonations(campaignId: string): Promise<Donation[]> {
     const supabase = this.resolveClient();
+    // `donations` is private under RLS: never query without an authorized session.
+    const profile = await getAuthenticatedProfile(supabase);
+    if (!profile || (profile.role !== 'foundation_admin' && profile.role !== 'donor')) {
+      return [];
+    }
     // Never select donor_email / donor_user_id: list output is UI-safe.
-    const { data, error } = await supabase
+    let query = supabase
       .from('donations')
       .select('id, campaign_id, donor_display_name, amount_cop, amount_usdc, tx_hash, certified, created_at')
       .eq('campaign_id', campaignId)
       .order('created_at', { ascending: false });
+    if (profile.role === 'donor') {
+      query = query.eq('donor_user_id', profile.userId);
+    }
+    const { data, error } = await query;
     if (error) {
       throw new Error(`listDonations failed: ${error.message}`);
     }
@@ -1417,6 +1521,9 @@ export class SupabaseDataRepository implements RedSolidariaRepository {
   }
 
   async getSeal(organizationId: string): Promise<SealStatus | null> {
+    if (!organizationId.trim()) {
+      return null;
+    }
     const supabase = this.resolveClient();
     const { data, error } = await supabase
       .from('organizations')

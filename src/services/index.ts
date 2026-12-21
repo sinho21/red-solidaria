@@ -93,9 +93,12 @@ function readDemoModeFlag(): boolean {
 export const isDemoMode = readDemoModeFlag();
 export const isSupabaseConfigured = checkSupabaseConfiguration();
 
-export const repository: RedSolidariaRepository = isSupabaseConfigured
-  ? createSupabaseRepository()
-  : new InMemoryDataRepository();
+// Strict separation:
+// - Demo mode (VITE_DEMO_MODE=true): ALWAYS InMemoryDataRepository, even if VITE_SUPABASE_* exist.
+// - Real mode (VITE_DEMO_MODE=false): ALWAYS SupabaseDataRepository, never falling back to mockData.
+export const repository: RedSolidariaRepository = isDemoMode
+  ? new InMemoryDataRepository()
+  : createSupabaseRepository();
 
 export const authService: SupabaseAuthService = createSupabaseAuthService();
 export const walletService: StellarWalletService = createWalletService({ demoMode: isDemoMode });
@@ -139,8 +142,9 @@ export const usdcToCopRate = resolveUsdcToCopRate(
   configuredRate === undefined ? DEFAULT_USDC_TO_COP_RATE : Number(configuredRate),
 );
 
-export const isSimulated =
-  repository.isSimulated || isDemoMode || escrowService.isSimulated();
+export const isSimulated = isDemoMode
+  ? true
+  : repository.isSimulated || escrowService.isSimulated();
 
 /* -------------------------------------------------------------------------- */
 /* Data facade                                                                */
@@ -237,18 +241,24 @@ export const data: DataFacade = {
 /* -------------------------------------------------------------------------- */
 
 export interface AuthFacade extends SupabaseAuthService {
-  readonly isSimulated: false;
+  readonly isSimulated: boolean;
 }
 
+const DEMO_AUTH_ERROR =
+  'Modo demo activo: la autenticación simulada no llama a Supabase Auth.';
+
 export const auth: AuthFacade = {
-  isSimulated: false,
-  isConfigured: () => authService.isConfigured(),
-  getSession: () => authService.getSession(),
-  signIn: (email, password) => authService.signIn(email, password),
-  signUp: (input: SignUpInput) => authService.signUp(input),
-  signOut: () => authService.signOut(),
-  onAuthStateChange: (callback) => authService.onAuthStateChange(callback),
-  getProfile: (userId) => authService.getProfile(userId),
+  isSimulated: isDemoMode,
+  isConfigured: () => (isDemoMode ? false : authService.isConfigured()),
+  getSession: () => (isDemoMode ? Promise.resolve(null) : authService.getSession()),
+  signIn: (email, password) =>
+    isDemoMode ? Promise.reject(new Error(DEMO_AUTH_ERROR)) : authService.signIn(email, password),
+  signUp: (input: SignUpInput) =>
+    isDemoMode ? Promise.reject(new Error(DEMO_AUTH_ERROR)) : authService.signUp(input),
+  signOut: () => (isDemoMode ? Promise.resolve() : authService.signOut()),
+  onAuthStateChange: (callback) =>
+    isDemoMode ? () => undefined : authService.onAuthStateChange(callback),
+  getProfile: (userId) => (isDemoMode ? Promise.resolve(null) : authService.getProfile(userId)),
 };
 
 /* -------------------------------------------------------------------------- */
