@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import {
   AdminShell,
   OrgShell,
@@ -34,7 +35,6 @@ type Theme = 'light' | 'dark';
 type PublicView = 'home' | 'campaign' | 'donation' | 'transparency';
 
 const THEME_STORAGE_KEY = 'red-solidaria-theme';
-const IS_DEMO_MODE = true;
 
 function getInitialTheme(): Theme {
   if (typeof window === 'undefined') {
@@ -68,6 +68,44 @@ export default function App() {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
   }, [theme]);
 
+  useEffect(() => {
+    const realSession = app.auth.realSession;
+    if (!realSession) {
+      return;
+    }
+    setRole(realSession.profile.role);
+    setOrgPreviewPublic(false);
+    setOrgSection('resumen');
+    setOrgShowCampaignForm(false);
+    setAdminSection('pendientes');
+    setPublicView('home');
+  }, [
+    app.auth.realSession?.userId,
+    app.auth.realSession?.profile.role,
+    app.auth.realSession?.profile.organizationId,
+  ]);
+
+  const withErrorBanner = (content: ReactNode) => (
+    <>
+      {app.error ? (
+        <div
+          role="alert"
+          className="fixed inset-x-3 top-3 z-[100] mx-auto flex max-w-xl items-start justify-between gap-3 rounded-[4px] border border-neu-error-ink bg-neu-error-soft px-4 py-3 text-sm text-neu-error-ink shadow-lg"
+        >
+          <span>{app.error}</span>
+          <button
+            type="button"
+            onClick={app.clearError}
+            className="shrink-0 text-xs font-semibold underline"
+          >
+            Cerrar
+          </button>
+        </div>
+      ) : null}
+      {content}
+    </>
+  );
+
   const scrollToTop = () => {
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'auto' });
@@ -100,7 +138,7 @@ export default function App() {
     setOrgPreviewPublic(false);
     setAdminSection('pendientes');
     if (nextRole === 'donante') {
-      app.auth.logout();
+      void app.auth.logout();
       setRole('donante');
       goToPublicView('home');
       return;
@@ -110,7 +148,6 @@ export default function App() {
   };
 
   const handleLogin = (session: DemoSession) => {
-    app.auth.login(session.role, session.email);
     setRole(DEMO_ROLE_TO_DOMAIN_ROLE[session.role]);
     setOrgPreviewPublic(false);
     setOrgSection('resumen');
@@ -120,7 +157,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
-    app.auth.logout();
+    void app.auth.logout();
     setRole('donante');
     setDonationInitialUsdc(25);
     setOrgPreviewPublic(false);
@@ -219,7 +256,7 @@ export default function App() {
   };
 
   if (role === 'organizacion' && !orgPreviewPublic) {
-    return (
+    return withErrorBanner(
       <OrgShell
         organizationName={campaign.organizationName}
         activeSection={orgSection}
@@ -228,7 +265,7 @@ export default function App() {
         sealIssued={app.seal.state === 'ISSUED'}
       >
         {renderOrgContent()}
-      </OrgShell>
+      </OrgShell>,
     );
   }
 
@@ -273,7 +310,7 @@ export default function App() {
   };
 
   if (role === 'fundacion_admin') {
-    return (
+    return withErrorBanner(
       <AdminShell
         foundationName="Fundación Reciclando Sonrisas"
         activeSection={adminSection}
@@ -281,7 +318,7 @@ export default function App() {
         onLogout={handleLogout}
       >
         {renderAdminContent()}
-      </AdminShell>
+      </AdminShell>,
     );
   }
 
@@ -345,7 +382,7 @@ export default function App() {
         ? 'transparency'
         : 'campaigns';
 
-  return (
+  return withErrorBanner(
     <PublicShell
       activeSection={activeSection}
       onNavigate={handlePublicNavigate}
@@ -363,13 +400,13 @@ export default function App() {
       }}
       theme={theme}
       onToggleTheme={() => setTheme((current) => (current === 'light' ? 'dark' : 'light'))}
-      isDemoMode={IS_DEMO_MODE}
+      isDemoMode={app.auth.isDemoMode}
       isSimulated={app.isSimulated}
       onLogin={handleLogin}
       onLogout={handleLogout}
       onPublicView={handleLogout}
     >
       {renderPublicContent()}
-    </PublicShell>
+    </PublicShell>,
   );
 }
